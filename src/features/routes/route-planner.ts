@@ -13,8 +13,8 @@ export type RouteOption = {
 
 export type DemoTrip = {
   id: string
-  origin: { id: string; label: string }
-  destination: { id: string; label: string }
+  origin: { id: string; label: string; coordinate: Coordinate }
+  destination: { id: string; label: string; coordinate: Coordinate }
   options: RouteOption[]
 }
 
@@ -28,8 +28,8 @@ export type RouteAssessment = {
 export const demoTrips: DemoTrip[] = [
   {
     id: 'nhc-landmark',
-    origin: { id: 'nguyen-huu-canh', label: 'Nguyễn Hữu Cảnh, Bình Thạnh' },
-    destination: { id: 'landmark-81', label: 'Landmark 81' },
+    origin: { id: 'nguyen-huu-canh', label: 'Nguyễn Hữu Cảnh, Bình Thạnh', coordinate: { lat: 10.790169, lng: 106.719281 } },
+    destination: { id: 'landmark-81', label: 'Landmark 81', coordinate: { lat: 10.7945, lng: 106.7218 } },
     options: [
       {
         id: 'direct',
@@ -60,8 +60,8 @@ export const demoTrips: DemoTrip[] = [
   },
   {
     id: 'ung-van-khiem-mien-dong',
-    origin: { id: 'ung-van-khiem', label: 'Ung Văn Khiêm, Bình Thạnh' },
-    destination: { id: 'ben-xe-mien-dong', label: 'Bến xe Miền Đông cũ' },
+    origin: { id: 'ung-van-khiem', label: 'Ung Văn Khiêm, Bình Thạnh', coordinate: { lat: 10.806005, lng: 106.714974 } },
+    destination: { id: 'ben-xe-mien-dong', label: 'Bến xe Miền Đông cũ', coordinate: { lat: 10.8146, lng: 106.7081 } },
     options: [
       {
         id: 'direct',
@@ -91,8 +91,8 @@ export const demoTrips: DemoTrip[] = [
   },
   {
     id: 'xo-viet-ba-chieu',
-    origin: { id: 'xo-viet-nghe-tinh', label: 'Xô Viết Nghệ Tĩnh, Bình Thạnh' },
-    destination: { id: 'cho-ba-chieu', label: 'Chợ Bà Chiểu' },
+    origin: { id: 'xo-viet-nghe-tinh', label: 'Xô Viết Nghệ Tĩnh, Bình Thạnh', coordinate: { lat: 10.798669, lng: 106.708869 } },
+    destination: { id: 'cho-ba-chieu', label: 'Chợ Bà Chiểu', coordinate: { lat: 10.8152, lng: 106.6967 } },
     options: [
       {
         id: 'direct',

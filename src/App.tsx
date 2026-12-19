@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
+import { CircleMarker, Polyline } from 'react-leaflet'
 import { alerts, severityMeta } from './features/alerts/alert-data'
 import type { AccountProfile } from './features/account/account-data'
 import type { FloodAlert, Severity } from './features/alerts/alert-data'
 import AccountPage from './features/account/AccountPage'
 import FloodMap from './features/map/FloodMap'
+import OpenStreetMapView from './features/map/OpenStreetMapView'
 import RoutePage from './features/routes/RoutePage'
+import { fetchOsrmRoutes, geocodePlace } from './features/routes/route-api'
 
 function Icon({
   name,
@@ -70,10 +73,18 @@ export default function App() {
   const [reportSent, setReportSent] = useState(false)
   const [photo, setPhoto] = useState<string | null>(null)
   const [location, setLocation] = useState('Đang xác định vị trí...')
+  const [alertList, setAlertList] = useState<FloodAlert[]>(alerts)
+  const [segmentStart, setSegmentStart] = useState('Nguyễn Hữu Cảnh')
+  const [segmentEnd, setSegmentEnd] = useState('Vạn Khoa')
+  const [segmentPath, setSegmentPath] = useState<{ lat: number; lng: number }[]>([])
+  const [segmentLoading, setSegmentLoading] = useState(false)
+  const [segmentError, setSegmentError] = useState('')
+  const [depthIndex, setDepthIndex] = useState(1)
+  const [reportNote, setReportNote] = useState('')
 
   const visibleAlerts = useMemo(
-    () => alerts.filter((alert) => activeFilter === 'all' || alert.severity === activeFilter),
-    [activeFilter],
+    () => alertList.filter((alert) => activeFilter === 'all' || alert.severity === activeFilter),
+    [activeFilter, alertList],
   )
   const selectAlert = useCallback((alert: FloodAlert) => {
     setSelectedAlert(alert)
@@ -94,8 +105,38 @@ export default function App() {
   }
 
   const submitReport = () => {
+    if (segmentPath.length < 2) {
+      setSegmentError('Hãy xem trước đoạn ngập trước khi gửi báo cáo.')
+      return
+    }
+    const depths = [15, 30, 48]
+    const depth = depths[depthIndex]
+    const severity: Severity = depth >= 40 ? 'critical' : depth >= 20 ? 'warning' : 'watch'
+    const middle = segmentPath[Math.floor(segmentPath.length / 2)]
+    const newAlert: FloodAlert = {
+      id: Math.max(...alertList.map((alert) => alert.id), 0) + 1,
+      title: severity === 'critical'
+        ? 'Ngập sâu, không thể lưu thông'
+        : severity === 'warning'
+          ? 'Nước đang dâng nhanh'
+          : 'Ngập nhẹ, di chuyển chậm',
+      address: `${segmentStart} → ${segmentEnd}`,
+      severity,
+      depth,
+      updated: 'Vừa gửi',
+      lat: middle.lat,
+      lng: middle.lng,
+      path: segmentPath,
+    }
+    setAlertList((current) => [newAlert, ...current])
+    setSelectedAlert(newAlert)
+    setTab('map')
+    setPanelOpen(true)
     setReportOpen(false)
     setReportSent(true)
+    setSegmentPath([])
+    setSegmentError('')
+    setReportNote('')
     setTimeout(() => setReportSent(false), 2800)
   }
 
@@ -103,6 +144,29 @@ export default function App() {
     setSelectedAlert(alert)
     setTab('map')
     setPanelOpen(true)
+  }
+
+  const previewSegment = async () => {
+    if (!segmentStart.trim() || !segmentEnd.trim()) {
+      setSegmentError('Nhập đủ điểm đầu và điểm cuối của đoạn ngập.')
+      return
+    }
+
+    setSegmentLoading(true)
+    setSegmentError('')
+    setSegmentPath([])
+    try {
+      const [origin, destination] = await Promise.all([
+        geocodePlace(segmentStart),
+        geocodePlace(segmentEnd),
+      ])
+      const routes = await fetchOsrmRoutes(origin.coordinate, destination.coordinate)
+      setSegmentPath(routes[0].path)
+    } catch (error) {
+      setSegmentError(error instanceof Error ? error.message : 'Không thể lấy đoạn đường.')
+    } finally {
+      setSegmentLoading(false)
+    }
   }
 
   return (
@@ -125,7 +189,7 @@ export default function App() {
             <div className="brand"><span className="brand-mark"><span /></span><div><strong>Ngập?</strong><small>TP. Hồ Chí Minh</small></div></div>
             <button className="icon-button has-badge" aria-label="Thông báo"><Icon name="bell" /><i /></button>
           </header>
-          <div className="live-status"><span /> TRỰC TIẾP <b>{alerts.length} tuyến đang ngập</b></div>
+          <div className="live-status"><span /> TRỰC TIẾP <b>{alertList.length} tuyến đang ngập</b></div>
           <a className="map-data-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
             © OpenStreetMap contributors
           </a>
@@ -149,10 +213,10 @@ export default function App() {
 
         {tab === 'alerts' && <section className="app-page">
           <PageHeader title="Tuyến đường ngập" subtitle="Cập nhật trực tiếp toàn thành phố" />
-          <div className="summary-card"><div><span>Đang ảnh hưởng</span><strong>{alerts.length} tuyến đường</strong></div><div><span>Mức nghiêm trọng</span><strong className="danger">1 nguy hiểm</strong></div></div>
+          <div className="summary-card"><div><span>Đang ảnh hưởng</span><strong>{alertList.length} tuyến đường</strong></div><div><span>Mức nghiêm trọng</span><strong className="danger">1 nguy hiểm</strong></div></div>
           <label className="search-box"><Icon name="search" size={19} /><input placeholder="Tìm tên đường, quận..." /></label>
           <div className="section-title"><h2>Tất cả cảnh báo</h2><span>Mới cập nhật</span></div>
-          <div className="page-alert-list">{alerts.map((alert) => <AlertCard key={alert.id} alert={alert} onClick={() => goToAlert(alert)} />)}</div>
+          <div className="page-alert-list">{alertList.map((alert) => <AlertCard key={alert.id} alert={alert} onClick={() => goToAlert(alert)} />)}</div>
         </section>}
 
         {tab === 'route' && <RoutePage />}
@@ -184,8 +248,80 @@ export default function App() {
               }} />
             </label>
             <div className="form-block"><label>Vị trí ghi nhận</label><button className="location-field" onClick={locate}><span><Icon name="location" size={20} /></span><div><strong>{location}</strong><small>Chạm để cập nhật vị trí chính xác</small></div><Icon name="chevron" size={18} /></button></div>
-            <div className="form-block"><label>Mức nước ước tính</label><div className="depth-options">{['Dưới 20cm', '20–40cm', 'Trên 40cm'].map((value, index) => <button key={value} className={index === 1 ? 'active' : ''}>{value}</button>)}</div></div>
-            <div className="form-block"><label>Ghi chú <span>Không bắt buộc</span></label><textarea placeholder="Ví dụ: xe máy không thể đi qua..." /></div>
+            <div className="form-block segment-form">
+              <div className="segment-form-heading">
+                <label>Đoạn đường bị ngập</label>
+                <span>Nhập hai đầu đoạn</span>
+              </div>
+              <div className="segment-endpoints">
+                <span className="segment-point start" aria-hidden="true" />
+                <label>
+                  <span>Điểm đầu</span>
+                  <input
+                    value={segmentStart}
+                    onChange={(event) => {
+                      setSegmentStart(event.target.value)
+                      setSegmentPath([])
+                      setSegmentError('')
+                    }}
+                    placeholder="VD: Ngã tư ... "
+                  />
+                </label>
+                <i aria-hidden="true" />
+                <span className="segment-point end" aria-hidden="true" />
+                <label>
+                  <span>Điểm cuối</span>
+                  <input
+                    value={segmentEnd}
+                    onChange={(event) => {
+                      setSegmentEnd(event.target.value)
+                      setSegmentPath([])
+                      setSegmentError('')
+                    }}
+                    placeholder="VD: Giao lộ ..."
+                  />
+                </label>
+              </div>
+              <button className="segment-preview-button" type="button" onClick={previewSegment} disabled={segmentLoading}>
+                <Icon name="route" size={17} />
+                {segmentLoading ? 'Đang lấy đường...' : segmentPath.length ? 'Xem lại đoạn đường' : 'Xem đoạn đường'}
+              </button>
+              {segmentPath.length > 0 && (
+                <div className="segment-preview" aria-label="Xem trước đoạn ngập">
+                  <OpenStreetMapView
+                    className="segment-preview-map"
+                    center={[segmentPath[Math.floor(segmentPath.length / 2)].lat, segmentPath[Math.floor(segmentPath.length / 2)].lng]}
+                    zoom={15}
+                    fitPoints={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                  >
+                    <Polyline
+                      positions={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                      pathOptions={{ color: '#ffffff', opacity: 0.95, weight: 12 }}
+                      interactive={false}
+                    />
+                    <Polyline
+                      positions={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                      pathOptions={{ color: '#e3382f', opacity: 1, weight: 8 }}
+                      interactive={false}
+                    />
+                    <CircleMarker
+                      center={[segmentPath[0].lat, segmentPath[0].lng]}
+                      radius={6}
+                      pathOptions={{ color: '#fff', fillColor: '#147b59', fillOpacity: 1, weight: 2 }}
+                    />
+                    <CircleMarker
+                      center={[segmentPath[segmentPath.length - 1].lat, segmentPath[segmentPath.length - 1].lng]}
+                      radius={6}
+                      pathOptions={{ color: '#fff', fillColor: '#e3382f', fillOpacity: 1, weight: 2 }}
+                    />
+                  </OpenStreetMapView>
+                  <span className="segment-preview-label">Đoạn đã gắn đường · {segmentPath.length} điểm</span>
+                </div>
+              )}
+              {segmentError && <p className="segment-error" role="alert">{segmentError}</p>}
+            </div>
+            <div className="form-block"><label>Mức nước ước tính</label><div className="depth-options">{['Dưới 20cm', '20–40cm', 'Trên 40cm'].map((value, index) => <button key={value} type="button" className={depthIndex === index ? 'active' : ''} onClick={() => setDepthIndex(index)}>{value}</button>)}</div></div>
+            <div className="form-block"><label>Ghi chú <span>Không bắt buộc</span></label><textarea value={reportNote} onChange={(event) => setReportNote(event.target.value)} placeholder="Ví dụ: xe máy không thể đi qua..." /></div>
             <button className="submit-report" onClick={submitReport}><Icon name="check" size={19} /> Gửi báo cáo</button>
             <p className="report-note"><Icon name="shield" size={15} /> Vị trí và ảnh chỉ được dùng để xác minh cảnh báo.</p>
           </section>

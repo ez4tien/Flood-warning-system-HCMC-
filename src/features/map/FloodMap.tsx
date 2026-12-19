@@ -57,12 +57,12 @@ export default function FloodMap({ alerts, selectedAlertId, onSelectAlert }: Flo
             />
             <Circle
               center={center}
-              radius={190}
+              radius={alert.severity === 'critical' ? 95 : alert.severity === 'warning' ? 55 : 45}
               pathOptions={{
                 color,
                 fillColor: color,
-                fillOpacity: 0.13,
-                opacity: 0.35,
+                fillOpacity: 0.09,
+                opacity: 0.28,
                 weight: 1,
               }}
               interactive={false}
