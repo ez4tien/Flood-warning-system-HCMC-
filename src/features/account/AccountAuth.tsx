@@ -254,6 +254,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
 
         {error && <p className="auth-message error" role="alert">{error}</p>}
         {notice && <p className="auth-message success" role="status">{notice}</p>}
-      </div>                </p>
+      </div>
+    </section>
   )
 }

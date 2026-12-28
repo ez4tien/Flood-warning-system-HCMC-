@@ -186,7 +186,7 @@ export default function App() {
         {tab === 'map' && <>
           <header className="top-bar">
             <button className="icon-button" aria-label="Mở menu"><Icon name="menu" /></button>
-            <div className="brand"><span className="brand-mark"><span /></span><div><strong>Ngập?</strong><small>TP. Hồ Chí Minh</small></div></div>
+            <div className="brand"><span className="brand-mark"><span /></span><div><strong>FloorWarning</strong><small>TP. Hồ Chí Minh</small></div></div>
             <button className="icon-button has-badge" aria-label="Thông báo"><Icon name="bell" /><i /></button>
           </header>
           <div className="live-status"><span /> TRỰC TIẾP <b>{alertList.length} tuyến đang ngập</b></div>
