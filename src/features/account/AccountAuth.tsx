@@ -254,11 +254,6 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
 
         {error && <p className="auth-message error" role="alert">{error}</p>}
         {notice && <p className="auth-message success" role="status">{notice}</p>}
-      </div>
-
-      <p className="auth-demo-note">
-        Bản demo chỉ mô phỏng biểu mẫu, chưa xác thực tài khoản hay gửi email. Mật khẩu không được gửi đi hoặc lưu lại.
-      </p>
-    </section>
+      </div>                </p>
   )
 }
