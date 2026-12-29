@@ -169,55 +169,153 @@ export default function App() {
     }
   }
 
+  const criticalCount = useMemo(
+    () => alertList.filter((alert) => alert.severity === 'critical').length,
+    [alertList],
+  )
+
   return (
-    <main className="app-shell">
-      <section className="phone-frame">
+    <div className="app-shell">
+      <nav className="app-nav" aria-label="Điều hướng chính">
+        <div className="nav-brand">
+          <span className="brand-mark" aria-hidden="true"><span /></span>
+          <div>
+            <strong>FloodWarning</strong>
+            <small>TP. Hồ Chí Minh</small>
+          </div>
+        </div>
+
+        <button className={`nav-item ${tab === 'map' ? 'active' : ''}`} onClick={() => setTab('map')}>
+          <Icon name="home" size={22} />
+          <span>Bản đồ</span>
+        </button>
+        <button className={`nav-item ${tab === 'alerts' ? 'active' : ''}`} onClick={() => setTab('alerts')}>
+          <Icon name="alert" size={22} />
+          <span>Cảnh báo</span>
+        </button>
+        <button className="report-button" onClick={() => { setReportOpen(true); locate() }}>
+          <span className="report-fab"><Icon name="camera" size={22} /></span>
+          <span className="report-label">Báo ngập</span>
+        </button>
+        <button className={`nav-item ${tab === 'route' ? 'active' : ''}`} onClick={() => setTab('route')}>
+          <Icon name="route" size={22} />
+          <span>Lộ trình</span>
+        </button>
+        <button className={`nav-item ${tab === 'profile' ? 'active' : ''}`} onClick={() => setTab('profile')}>
+          <Icon name="user" size={22} />
+          <span>Cá nhân</span>
+        </button>
+      </nav>
+
+      <main className={`app-main ${tab === 'map' ? 'is-map-view' : ''}`}>
         {tab === 'map' && (
-          <>
-            <FloodMap
-              alerts={visibleAlerts}
-              selectedAlertId={selectedAlert?.id ?? null}
-              onSelectAlert={selectAlert}
-            />
-            <div className="map-shade" />
-          </>
+          <div className="map-layout">
+            <section className={`bottom-panel ${panelOpen ? '' : 'collapsed'}`} aria-label="Danh sách cảnh báo ngập">
+              <button
+                className="panel-handle"
+                onClick={() => setPanelOpen((value) => !value)}
+                aria-label={panelOpen ? 'Thu gọn bảng cảnh báo' : 'Mở rộng bảng cảnh báo'}
+              >
+                <span />
+              </button>
+              <div className="panel-heading">
+                <div>
+                  <p>Tổng hợp theo tuyến đường</p>
+                  <h1>{visibleAlerts.length} khu vực đang ngập</h1>
+                </div>
+                <button
+                  className="panel-close-mobile"
+                  onClick={() => setPanelOpen(false)}
+                  aria-label="Thu gọn"
+                >
+                  <Icon name="close" size={20} />
+                </button>
+              </div>
+              <div className="filter-row" role="group" aria-label="Lọc mức độ ngập">
+                {[['all', 'Tất cả'], ['critical', 'Nguy hiểm'], ['warning', 'Cảnh báo'], ['watch', 'Theo dõi']].map(([value, label]) => (
+                  <button
+                    key={value}
+                    className={activeFilter === value ? 'active' : ''}
+                    onClick={() => setActiveFilter(value as 'all' | Severity)}
+                  >
+                    {value !== 'all' && <span style={{ background: severityMeta[value as Severity].color }} />}
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="alert-list">
+                {visibleAlerts.map((alert) => (
+                  <AlertCard
+                    key={alert.id}
+                    alert={alert}
+                    selected={selectedAlert?.id === alert.id}
+                    onClick={() => setSelectedAlert(alert)}
+                  />
+                ))}
+              </div>
+            </section>
+
+            <div className="map-stage">
+              <FloodMap
+                alerts={visibleAlerts}
+                selectedAlertId={selectedAlert?.id ?? null}
+                onSelectAlert={selectAlert}
+              />
+              <div className="map-shade" />
+
+              <header className="top-bar">
+                <button className="icon-button mobile-only" aria-label="Mở menu"><Icon name="menu" /></button>
+                <div className="brand mobile-brand">
+                  <span className="brand-mark" aria-hidden="true"><span /></span>
+                  <div>
+                    <strong>FloodWarning</strong>
+                    <small>TP. Hồ Chí Minh</small>
+                  </div>
+                </div>
+                <div className="live-status">
+                  <span aria-hidden="true" />
+                  <span>TRỰC TIẾP</span>
+                  <b>{alertList.length} tuyến đang ngập</b>
+                </div>
+                <button className="icon-button has-badge" aria-label="Thông báo"><Icon name="bell" /><i /></button>
+              </header>
+
+              <a className="map-data-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+                © OpenStreetMap contributors
+              </a>
+
+              <div className="map-tools">
+                <button aria-label="Về vị trí của tôi" onClick={locate}><Icon name="location" /></button>
+                <button aria-label="Chọn lớp bản đồ"><Icon name="layers" /></button>
+              </div>
+            </div>
+          </div>
         )}
 
-        {tab === 'map' && <>
-          <header className="top-bar">
-            <button className="icon-button" aria-label="Mở menu"><Icon name="menu" /></button>
-            <div className="brand"><span className="brand-mark"><span /></span><div><strong>FloorWarning</strong><small>TP. Hồ Chí Minh</small></div></div>
-            <button className="icon-button has-badge" aria-label="Thông báo"><Icon name="bell" /><i /></button>
-          </header>
-          <div className="live-status"><span /> TRỰC TIẾP <b>{alertList.length} tuyến đang ngập</b></div>
-          <a className="map-data-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-            © OpenStreetMap contributors
-          </a>
-          <div className="map-tools">
-            <button aria-label="Về vị trí của tôi" onClick={locate}><Icon name="location" /></button>
-            <button aria-label="Chọn lớp bản đồ"><Icon name="layers" /></button>
-          </div>
-          <section className={`bottom-panel ${panelOpen ? '' : 'collapsed'}`}>
-            <button className="panel-handle" onClick={() => setPanelOpen((value) => !value)} aria-label="Thu gọn bảng cảnh báo"><span /></button>
-            <div className="panel-heading"><div><p>Tổng hợp theo tuyến đường</p><h1>{visibleAlerts.length} khu vực đang ngập</h1></div><button onClick={() => setPanelOpen(false)} aria-label="Đóng"><Icon name="close" size={20} /></button></div>
-            <div className="filter-row">
-              {[['all', 'Tất cả'], ['critical', 'Nguy hiểm'], ['warning', 'Cảnh báo'], ['watch', 'Theo dõi']].map(([value, label]) => (
-                <button key={value} className={activeFilter === value ? 'active' : ''} onClick={() => setActiveFilter(value as 'all' | Severity)}>
-                  {value !== 'all' && <span style={{ background: severityMeta[value as Severity].color }} />}{label}
-                </button>
-              ))}
+        {tab === 'alerts' && (
+          <section className="app-page">
+            <div className="page-container">
+              <PageHeader title="Tuyến đường ngập" subtitle="Cập nhật trực tiếp toàn thành phố" />
+              <div className="summary-strip">
+                <div><span>Đang ảnh hưởng</span><strong>{alertList.length} tuyến đường</strong></div>
+                <div><span>Mức nghiêm trọng</span><strong className="danger">{criticalCount} nguy hiểm</strong></div>
+              </div>
+              <label className="search-box">
+                <Icon name="search" size={19} />
+                <input placeholder="Tìm tên đường, quận..." />
+              </label>
+              <div className="section-title">
+                <h2>Tất cả cảnh báo</h2>
+                <span>Mới cập nhật</span>
+              </div>
+              <div className="page-alert-list">
+                {alertList.map((alert) => (
+                  <AlertCard key={alert.id} alert={alert} onClick={() => goToAlert(alert)} />
+                ))}
+              </div>
             </div>
-            <div className="alert-list">{visibleAlerts.map((alert) => <AlertCard key={alert.id} alert={alert} selected={selectedAlert?.id === alert.id} onClick={() => setSelectedAlert(alert)} />)}</div>
           </section>
-        </>}
-
-        {tab === 'alerts' && <section className="app-page">
-          <PageHeader title="Tuyến đường ngập" subtitle="Cập nhật trực tiếp toàn thành phố" />
-          <div className="summary-card"><div><span>Đang ảnh hưởng</span><strong>{alertList.length} tuyến đường</strong></div><div><span>Mức nghiêm trọng</span><strong className="danger">1 nguy hiểm</strong></div></div>
-          <label className="search-box"><Icon name="search" size={19} /><input placeholder="Tìm tên đường, quận..." /></label>
-          <div className="section-title"><h2>Tất cả cảnh báo</h2><span>Mới cập nhật</span></div>
-          <div className="page-alert-list">{alertList.map((alert) => <AlertCard key={alert.id} alert={alert} onClick={() => goToAlert(alert)} />)}</div>
-        </section>}
+        )}
 
         {tab === 'route' && <RoutePage />}
 
@@ -228,14 +326,7 @@ export default function App() {
             onLogout={() => setAccountSession(null)}
           />
         )}
-
-        <nav className="bottom-nav">
-          <button className={tab === 'map' ? 'active' : ''} onClick={() => setTab('map')}><Icon name="home" /><span>Bản đồ</span></button>
-          <button className={tab === 'alerts' ? 'active' : ''} onClick={() => setTab('alerts')}><Icon name="alert" /><span>Cảnh báo</span></button>
-          <button className="report-button" onClick={() => { setReportOpen(true); locate() }}><span><Icon name="camera" size={23} /></span>Báo ngập</button>
-          <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}><Icon name="route" /><span>Lộ trình</span></button>
-          <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}><Icon name="user" /><span>Cá nhân</span></button>
-        </nav>
+      </main>
 
         {reportOpen && <div className="modal-backdrop">
           <section className="report-sheet">
@@ -328,7 +419,6 @@ export default function App() {
         </div>}
 
         {reportSent && <div className="toast"><b>Đã ghi nhận báo cáo</b><span>Đội ngũ sẽ xác minh và cập nhật lên bản đồ.</span></div>}
-      </section>
-    </main>
+    </div>
   )
 }

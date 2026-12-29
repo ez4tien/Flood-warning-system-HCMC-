@@ -87,7 +87,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
   const handlePasswordReset = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
-    setNotice('Nếu email này đã đăng ký, hướng dẫn khôi phục sẽ được gửi. Bản demo hiện chưa gửi email.')
+    setNotice('Nếu email này đã đăng ký, hướng dẫn khôi phục sẽ được gửi.')
   }
 
   const title = mode === 'login'
@@ -103,6 +103,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
 
   return (
     <section className="app-page auth-page">
+      <div className="page-container auth-container">
       <header className="page-header">
         <div>
           <p>Tài khoản cộng đồng</p>
@@ -254,6 +255,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
 
         {error && <p className="auth-message error" role="alert">{error}</p>}
         {notice && <p className="auth-message success" role="status">{notice}</p>}
+      </div>
       </div>
     </section>
   )

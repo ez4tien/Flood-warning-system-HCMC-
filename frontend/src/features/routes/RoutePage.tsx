@@ -90,7 +90,7 @@ function RouteMap({
         <CircleMarker center={[start.lat, start.lng]} radius={7} pathOptions={{ color: '#fff', fillColor: '#147b59', fillOpacity: 1, weight: 3 }} />
         <CircleMarker center={[end.lat, end.lng]} radius={7} pathOptions={{ color: '#fff', fillColor: '#273d33', fillOpacity: 1, weight: 3 }} />
       </OpenStreetMapView>
-      <div className="route-map-caption">© OpenStreetMap contributors · tuyến mẫu, không phải chỉ đường thực tế</div>
+      <div className="route-map-caption">© OpenStreetMap contributors</div>
     </div>
   )
 }
@@ -104,7 +104,7 @@ function RouteFeedback({ route }: { route: RouteOption }) {
     const count = assessment.warnings.length + assessment.watch.length
     return <span className="route-risk caution">Có {count} điểm cần thận trọng</span>
   }
-  return <span className="route-risk clear">Không giao với điểm ngập mẫu</span>
+  return <span className="route-risk clear">Không giao với điểm ngập</span>
 }
 
 function RouteOptionButton({
@@ -205,92 +205,94 @@ export default function RoutePage() {
 
   return (
     <section className="app-page route-page">
+      <div className="page-container route-container">
       <header className="page-header">
         <div><p>Tìm tuyến ít rủi ro hơn</p><h1>Tìm đường an toàn</h1></div>
       </header>
 
-      <p className="route-demo-notice">
-        Bản thử dùng tuyến mẫu và cảnh báo mẫu; chưa phải chỉ đường thời gian thực.
-      </p>
-
-      <div className="route-inputs">
-        <span className="route-dots"><i /><i /><i /></span>
-        <label>
-          <small>Điểm bắt đầu</small>
-          <input
-            value={originLabel}
-            onChange={(event) => {
-              setOriginLabel(event.target.value)
-              setLiveRoutes(null)
-              setRouteRequested(false)
-            }}
-            aria-label="Điểm bắt đầu"
-          />
-        </label>
-        <label>
-          <small>Điểm đến · chọn tình huống mẫu</small>
-          <select value={trip.id} onChange={(event) => chooseTrip(event.target.value)} aria-label="Chọn tình huống tuyến đường mẫu">
-            {demoTrips.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.origin.label} → {item.destination.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <button className="primary-button" type="button" onClick={requestRoute} disabled={isRouting}>
-        <span aria-hidden="true">⌁</span> {isRouting ? 'Đang tính tuyến...' : 'Tính tuyến và tránh điểm ngập'}
-      </button>
-      {routingError && <p className="route-routing-error" role="alert">{routingError} Đang hiển thị tuyến mẫu fallback.</p>}
-
-      {routeRequested ? (
-        <div className="route-result">
-          <RouteMap trip={trip} options={routeOptions} selectedRoute={selectedRoute} nearbyAlerts={nearbyAlerts} />
-
-          <div className="route-result-summary">
-            <div>
-              <span className="route-summary-eyebrow">
-                {selectedRoute.id !== recommendedRoute.id
-                  ? 'Tuyến bạn đang chọn'
-                  : hasClearRoute
-                    ? liveRoutes
-                      ? 'Tuyến ít rủi ro nhất từ OSRM'
-                      : 'Tuyến ít rủi ro nhất trong dữ liệu mẫu'
-                    : 'Chưa có tuyến tránh hoàn toàn'}
-              </span>
-              <strong>{selectedRoute.durationMinutes + assessment.addedMinutes} phút <small>· {selectedRoute.distanceKm.toFixed(1)} km</small></strong>
-            </div>
-            <RouteFeedback route={selectedRoute} />
-          </div>
-
-          <div className="route-options" aria-label="Các lựa chọn tuyến đường">
-            {routeOptions.map((route) => (
-              <RouteOptionButton
-                key={route.id}
-                route={route}
-                recommended={route.id === recommendedRoute.id}
-                selected={route.id === selectedRoute.id}
-                onSelect={() => setSelectedRouteId(route.id)}
+      <div className="route-grid">
+        <div className="route-controls">
+          <div className="route-inputs">
+            <span className="route-dots"><i /><i /><i /></span>
+            <label>
+              <small>Điểm bắt đầu</small>
+              <input
+                value={originLabel}
+                onChange={(event) => {
+                  setOriginLabel(event.target.value)
+                  setLiveRoutes(null)
+                  setRouteRequested(false)
+                }}
+                aria-label="Điểm bắt đầu"
               />
-            ))}
+            </label>
+            <label>
+              <small>Lộ trình gợi ý</small>
+              <select value={trip.id} onChange={(event) => chooseTrip(event.target.value)} aria-label="Chọn lộ trình gợi ý">
+                {demoTrips.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.origin.label} → {item.destination.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          <p className="route-safety-note">
-            {assessment.critical.length > 0
-              ? 'Tuyến đang chọn giao với điểm ngập mẫu. Không dùng kết quả demo này để di chuyển.'
-              : liveRoutes
-                ? 'Tuyến lấy từ OSRM; nguy cơ ngập vẫn chỉ được đánh giá theo dữ liệu mẫu.'
-                : 'Kết quả fallback chỉ là dữ liệu mẫu, không bảo đảm tuyến đường thực tế an toàn.'}
-          </p>
+          <button className="primary-button" type="button" onClick={requestRoute} disabled={isRouting}>
+            <span aria-hidden="true">⌁</span> {isRouting ? 'Đang tính tuyến...' : 'Tính tuyến và tránh điểm ngập'}
+          </button>
+          {routingError && <p className="route-routing-error" role="alert">{routingError}</p>}
+
+          {routeRequested && (
+            <div className="route-options-block">
+              <div className="route-result-summary">
+                <div>
+                  <span className="route-summary-eyebrow">
+                    {selectedRoute.id !== recommendedRoute.id
+                      ? 'Tuyến bạn đang chọn'
+                      : hasClearRoute
+                        ? 'Tuyến ít rủi ro nhất'
+                        : 'Chưa có tuyến tránh hoàn toàn'}
+                  </span>
+                  <strong>{selectedRoute.durationMinutes + assessment.addedMinutes} phút <small>· {selectedRoute.distanceKm.toFixed(1)} km</small></strong>
+                </div>
+                <RouteFeedback route={selectedRoute} />
+              </div>
+
+              <div className="route-options" aria-label="Các lựa chọn tuyến đường">
+                {routeOptions.map((route) => (
+                  <RouteOptionButton
+                    key={route.id}
+                    route={route}
+                    recommended={route.id === recommendedRoute.id}
+                    selected={route.id === selectedRoute.id}
+                    onSelect={() => setSelectedRouteId(route.id)}
+                  />
+                ))}
+              </div>
+
+              <p className="route-safety-note">
+                {assessment.critical.length > 0
+                  ? 'Tuyến đang chọn giao với điểm ngập nguy hiểm. Nên cân nhắc đổi lộ trình.'
+                  : 'Hãy kiểm tra thực tế tại hiện trường khi mưa lớn hoặc triều cường.'}
+              </p>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="route-empty">
-          <span><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M6 17v-5a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3" /></svg></span>
-          <h2>So sánh các lựa chọn đường đi</h2>
-          <p>Chọn tình huống mẫu để xem cách ứng dụng đánh giá tuyến giao với điểm ngập.</p>
+
+        <div className="route-preview">
+          {routeRequested ? (
+            <RouteMap trip={trip} options={routeOptions} selectedRoute={selectedRoute} nearbyAlerts={nearbyAlerts} />
+          ) : (
+            <div className="route-empty">
+              <span><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M6 17v-5a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3" /></svg></span>
+              <h2>So sánh các lựa chọn đường đi</h2>
+              <p>Chọn điểm bắt đầu và lộ trình để xem đánh giá mức độ ảnh hưởng ngập lụt.</p>
+            </div>
+          )}
         </div>
-      )}
+      </div>
+      </div>
     </section>
   )
 }

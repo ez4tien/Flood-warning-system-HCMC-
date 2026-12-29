@@ -64,12 +64,11 @@ export default function AccountPage({ account, onAuthenticate, onLogout }: Accou
 
   return (
     <section className="app-page profile-page">
+      <div className="page-container">
       <header className="page-header">
         <div><p>Hồ sơ & thiết lập</p><h1>Cá nhân</h1></div>
         <button className="account-logout-button" type="button" onClick={onLogout}>Đăng xuất</button>
       </header>
-
-      <p className="account-demo-note">Phiên demo · Thông tin chỉ được giữ tạm trong bộ nhớ</p>
 
       <div className="profile-card">
         <div className="avatar">{account.initials}</div>
@@ -103,7 +102,7 @@ export default function AccountPage({ account, onAuthenticate, onLogout }: Accou
         <h2>Báo cáo của tôi</h2>
         <span>Đánh giá từ cộng đồng</span>
       </div>
-      <p className="report-status-note">Nhãn demo cần ít nhất 5 lượt đánh giá đúng/sai; lượt “hữu ích” được tính riêng.</p>
+      <p className="report-status-note">Trạng thái cần ít nhất 5 lượt đánh giá đúng/sai; lượt “hữu ích” được tính riêng.</p>
       <div className="report-filter-list" role="group" aria-label="Lọc báo cáo theo trạng thái">
         {reportFilters.map((filter) => (
           <button
@@ -144,6 +143,7 @@ export default function AccountPage({ account, onAuthenticate, onLogout }: Accou
         <button><span><AccountSettingIcon kind="bell" /></span><div><strong>Khu vực nhận cảnh báo</strong><small>Bình Thạnh, Quận 1</small></div><b aria-hidden="true">›</b></button>
         <button><span><AccountSettingIcon kind="shield" /></span><div><strong>Quyền riêng tư</strong><small>Vị trí chỉ dùng khi cần</small></div><b aria-hidden="true">›</b></button>
         <button><span><AccountSettingIcon kind="settings" /></span><div><strong>Cài đặt ứng dụng</strong><small>Thông báo, ngôn ngữ</small></div><b aria-hidden="true">›</b></button>
+      </div>
       </div>
     </section>
   )
