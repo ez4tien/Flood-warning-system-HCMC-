@@ -14,7 +14,9 @@ export type QuickRoutePreset = {
   id: string
   shortLabel: string
   origin: string
+  originCoord: Coordinate
   destination: string
+  destinationCoord: Coordinate
 }
 
 export type RouteAssessment = {
@@ -29,19 +31,25 @@ export const QUICK_ROUTE_PRESETS: QuickRoutePreset[] = [
     id: 'nhc-landmark',
     shortLabel: 'Nguyễn Hữu Cảnh → Landmark 81',
     origin: 'Đường Nguyễn Hữu Cảnh, Bình Thạnh',
+    originCoord: { lat: 10.790169, lng: 106.718254 },
     destination: 'Landmark 81, Bình Thạnh',
+    destinationCoord: { lat: 10.79495, lng: 106.72185 },
   },
   {
     id: 'uvk-miendong',
     shortLabel: 'Ung Văn Khiêm → BX Miền Đông cũ',
     origin: 'Đường Ung Văn Khiêm, Bình Thạnh',
-    destination: 'Bến xe Miền Đông cũ, Bình Thạnh',
+    originCoord: { lat: 10.806005, lng: 106.716054 },
+    destination: 'Bến xe Miền Đông cũ, Đinh Bộ Lĩnh',
+    destinationCoord: { lat: 10.81462, lng: 106.71127 },
   },
   {
     id: 'xvnt-bachieu',
     shortLabel: 'Xô Viết Nghệ Tĩnh → Chợ Bà Chiểu',
     origin: 'Xô Viết Nghệ Tĩnh, Bình Thạnh',
+    originCoord: { lat: 10.798618, lng: 106.711091 },
     destination: 'Chợ Bà Chiểu, Bình Thạnh',
+    destinationCoord: { lat: 10.80172, lng: 106.69964 },
   },
 ]
 

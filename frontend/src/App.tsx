@@ -7,7 +7,7 @@ import AlertDetailDrawer from './features/alerts/AlertDetailDrawer'
 import AlertsPage from './features/alerts/AlertsPage'
 import ReportModal from './features/alerts/ReportModal'
 import type { GpsSnapshot } from './features/alerts/ReportModal'
-import { severityMeta } from './features/alerts/alert-data'
+import { matchesFollowedDistricts, severityMeta } from './features/alerts/alert-data'
 import type { Coordinate, FloodAlert, Severity } from './features/alerts/alert-data'
 import FloodMap from './features/map/FloodMap'
 import { MAP_LAYER_CONFIGS } from './features/map/OpenStreetMapView'
@@ -23,16 +23,19 @@ import {
 } from './services/api'
 
 type Tab = 'map' | 'alerts' | 'route' | 'moderation' | 'profile'
+type PendingAuthIntent = { kind: 'report' } | { kind: 'clearance'; alertId: string } | null
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('map')
   const [accountSession, setAccountSession] = useState<AccountProfile | null>(null)
   const [authReady, setAuthReady] = useState(false)
+  const [pendingAuthIntent, setPendingAuthIntent] = useState<PendingAuthIntent>(null)
 
   const [activeAlerts, setActiveAlerts] = useState<FloodAlert[]>([])
   const [alertsLoading, setAlertsLoading] = useState(true)
   const [alertsError, setAlertsError] = useState('')
   const [activeFilter, setActiveFilter] = useState<'all' | Severity>('all')
+  const [onlyFollowedOnMap, setOnlyFollowedOnMap] = useState(false)
 
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null)
   const [detailAlert, setDetailAlert] = useState<FloodAlert | null>(null)
@@ -50,15 +53,32 @@ export default function App() {
 
   const [pendingQueueCount, setPendingQueueCount] = useState(0)
   const [myReportsRefreshKey, setMyReportsRefreshKey] = useState(0)
-  const [toast, setToast] = useState<{ title: string; detail?: string } | null>(null)
+  const [toast, setToast] = useState<{
+    title: string
+    detail?: string
+    actionLabel?: string
+    onAction?: () => void
+  } | null>(null)
 
-  const showToast = useCallback((title: string, detail?: string) => {
-    setToast({ title, detail })
-  }, [])
+  const showToast = useCallback(
+    (
+      title: string,
+      detail?: string,
+      action?: { label: string; onClick: () => void },
+    ) => {
+      setToast({
+        title,
+        detail,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      })
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!toast) return
-    const timer = window.setTimeout(() => setToast(null), 4200)
+    const timer = window.setTimeout(() => setToast(null), 5000)
     return () => window.clearTimeout(timer)
   }, [toast])
 
@@ -101,15 +121,6 @@ export default function App() {
     void restoreSession()
   }, [])
 
-  // Tải danh sách điểm ngập đang hoạt động & tự động đồng bộ mỗi 45 giây
-  useEffect(() => {
-    void fetchActiveAlerts()
-    const timer = window.setInterval(() => {
-      void fetchActiveAlerts()
-    }, 45_000)
-    return () => window.clearInterval(timer)
-  }, [fetchActiveAlerts])
-
   // Đồng bộ số lượng hàng đợi kiểm duyệt nếu tài khoản là Moderator
   const refreshModerationCount = useCallback(async () => {
     if (accountSession?.role !== 'moderator') {
@@ -124,17 +135,64 @@ export default function App() {
     }
   }, [accountSession?.role])
 
+  // Tải danh sách điểm ngập & số hàng đợi kiểm duyệt định kỳ mỗi 45 giây + khi quay lại tab
   useEffect(() => {
+    void fetchActiveAlerts()
     void refreshModerationCount()
-  }, [refreshModerationCount])
 
-  const visibleAlerts = useMemo(
+    const timer = window.setInterval(() => {
+      void fetchActiveAlerts()
+      void refreshModerationCount()
+    }, 45_000)
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchActiveAlerts()
+        void refreshModerationCount()
+      }
+    }
+
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+    }
+  }, [fetchActiveAlerts, refreshModerationCount])
+
+  const followedDistricts = accountSession?.alertDistricts ?? []
+
+  useEffect(() => {
+    if (followedDistricts.length === 0) {
+      setOnlyFollowedOnMap(false)
+    }
+  }, [followedDistricts.length])
+
+  const followedActiveCount = useMemo(
     () =>
-      activeAlerts.filter(
-        (alert) => activeFilter === 'all' || alert.severity === activeFilter,
-      ),
-    [activeAlerts, activeFilter],
+      followedDistricts.length > 0
+        ? activeAlerts.filter((item) => matchesFollowedDistricts(item, followedDistricts)).length
+        : 0,
+    [activeAlerts, followedDistricts],
   )
+
+  const visibleAlerts = useMemo(() => {
+    const bySeverity = activeAlerts.filter(
+      (alert) => activeFilter === 'all' || alert.severity === activeFilter,
+    )
+    const filtered =
+      onlyFollowedOnMap && followedDistricts.length > 0
+        ? bySeverity.filter((alert) => matchesFollowedDistricts(alert, followedDistricts))
+        : bySeverity
+
+    if (followedDistricts.length === 0) return filtered
+    return [...filtered].sort((a, b) => {
+      const aMatch = matchesFollowedDistricts(a, followedDistricts) ? 1 : 0
+      const bMatch = matchesFollowedDistricts(b, followedDistricts) ? 1 : 0
+      return bMatch - aMatch
+    })
+  }, [activeAlerts, activeFilter, followedDistricts, onlyFollowedOnMap])
 
   const acquireGps = useCallback(
     (flyMapToUser: boolean) => {
@@ -144,7 +202,10 @@ export default function App() {
           loading: false,
         })
         if (flyMapToUser) {
-          showToast('Thiết bị không hỗ trợ GPS', 'Vui lòng kiểm tra quyền truy cập vị trí trên trình duyệt.')
+          showToast(
+            'Thiết bị không hỗ trợ GPS',
+            'Vui lòng kiểm tra quyền truy cập vị trí trên trình duyệt.',
+          )
         }
         return
       }
@@ -207,9 +268,30 @@ export default function App() {
     setDetailAlert(alert)
   }, [])
 
+  const handleAuthenticated = useCallback(
+    (account: AccountProfile) => {
+      setAccountSession(account)
+      showToast(`Xin chào, ${account.displayName}`)
+
+      if (pendingAuthIntent?.kind === 'report') {
+        setPendingAuthIntent(null)
+        setTab('map')
+        setReportOpen(true)
+        acquireGps(false)
+      } else if (pendingAuthIntent?.kind === 'clearance') {
+        const target = activeAlerts.find((item) => item.id === pendingAuthIntent.alertId) ?? null
+        setPendingAuthIntent(null)
+        setTab('map')
+        if (target) setDetailAlert(target)
+      }
+    },
+    [acquireGps, activeAlerts, pendingAuthIntent, showToast],
+  )
+
   const handleLogout = () => {
     clearAuthToken()
     setAccountSession(null)
+    setPendingAuthIntent(null)
     if (tab === 'moderation') {
       setTab('map')
     }
@@ -217,9 +299,10 @@ export default function App() {
   }
 
   const isModerator = accountSession?.role === 'moderator'
+  const showBellDot = isModerator ? pendingQueueCount > 0 : followedActiveCount > 0
 
   return (
-    <div className={`app-shell ${isModerator ? 'has-mod-tab' : ''}`}>
+    <div className="app-shell">
       <nav className="app-nav" aria-label="Điều hướng chính">
         <div className="nav-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -233,6 +316,7 @@ export default function App() {
 
         <button
           type="button"
+          aria-current={tab === 'map' ? 'page' : undefined}
           className={`nav-item ${tab === 'map' ? 'active' : ''}`}
           onClick={() => setTab('map')}
         >
@@ -242,6 +326,7 @@ export default function App() {
 
         <button
           type="button"
+          aria-current={tab === 'alerts' ? 'page' : undefined}
           className={`nav-item ${tab === 'alerts' ? 'active' : ''}`}
           onClick={() => setTab('alerts')}
         >
@@ -265,6 +350,7 @@ export default function App() {
 
         <button
           type="button"
+          aria-current={tab === 'route' ? 'page' : undefined}
           className={`nav-item ${tab === 'route' ? 'active' : ''}`}
           onClick={() => setTab('route')}
         >
@@ -275,7 +361,8 @@ export default function App() {
         {isModerator && (
           <button
             type="button"
-            className={`nav-item ${tab === 'moderation' ? 'active' : ''}`}
+            aria-current={tab === 'moderation' ? 'page' : undefined}
+            className={`nav-item nav-item-mod ${tab === 'moderation' ? 'active' : ''}`}
             onClick={() => setTab('moderation')}
           >
             <Icon name="shield" size={22} />
@@ -288,11 +375,12 @@ export default function App() {
 
         <button
           type="button"
+          aria-current={tab === 'profile' ? 'page' : undefined}
           className={`nav-item ${tab === 'profile' ? 'active' : ''}`}
           onClick={() => setTab('profile')}
         >
           <Icon name="user" size={22} />
-          <span>{authReady && accountSession ? accountSession.initials : 'Cá nhân'}</span>
+          <span>Cá nhân</span>
         </button>
       </nav>
 
@@ -340,6 +428,7 @@ export default function App() {
                   <button
                     key={value}
                     type="button"
+                    aria-pressed={activeFilter === value}
                     className={activeFilter === value ? 'active' : ''}
                     onClick={() => setActiveFilter(value)}
                   >
@@ -349,6 +438,17 @@ export default function App() {
                     {label}
                   </button>
                 ))}
+
+                {followedDistricts.length > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={onlyFollowedOnMap}
+                    className={`followed-filter-pill ${onlyFollowedOnMap ? 'active' : ''}`}
+                    onClick={() => setOnlyFollowedOnMap((prev) => !prev)}
+                  >
+                    Khu vực theo dõi ({followedActiveCount})
+                  </button>
+                )}
               </div>
 
               <div className="alert-list">
@@ -365,6 +465,7 @@ export default function App() {
                       key={alert.id}
                       alert={alert}
                       selected={selectedAlertId === alert.id}
+                      inFollowedDistrict={matchesFollowedDistricts(alert, followedDistricts)}
                       onClick={() => handleSelectAlertFromMap(alert)}
                     />
                   ))
@@ -373,7 +474,9 @@ export default function App() {
                     <p>
                       {alertsLoading
                         ? 'Đang đồng bộ dữ liệu bản đồ TP.HCM...'
-                        : 'Không có tuyến đường nào đang ngập ở bộ lọc này.'}
+                        : onlyFollowedOnMap
+                          ? 'Chưa có điểm ngập nào trong các quận bạn đang theo dõi.'
+                          : 'Không có tuyến đường nào đang ngập ở bộ lọc này.'}
                     </p>
                   </div>
                 )}
@@ -408,20 +511,41 @@ export default function App() {
                   <b>{activeAlerts.length} tuyến đang ngập</b>
                 </div>
 
-                <button
-                  type="button"
-                  className={`icon-button ${activeAlerts.length > 0 ? 'has-badge' : ''}`}
-                  onClick={() => setTab(isModerator && pendingQueueCount > 0 ? 'moderation' : 'alerts')}
-                  aria-label="Xem danh sách cảnh báo"
-                  title={
-                    isModerator && pendingQueueCount > 0
-                      ? `${pendingQueueCount} mục chờ kiểm duyệt`
-                      : 'Danh sách cảnh báo toàn thành phố'
-                  }
-                >
-                  <Icon name="bell" />
-                  {(activeAlerts.length > 0 || pendingQueueCount > 0) && <i />}
-                </button>
+                <div className="top-bar-actions">
+                  {isModerator && (
+                    <button
+                      type="button"
+                      className="mobile-mod-pill"
+                      onClick={() => setTab('moderation')}
+                      aria-label={`Mở hàng đợi kiểm duyệt (${pendingQueueCount} mục)`}
+                    >
+                      <Icon name="shield" size={16} />
+                      <span>Duyệt</span>
+                      {pendingQueueCount > 0 && <b>{pendingQueueCount}</b>}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`icon-button ${showBellDot ? 'has-badge' : ''}`}
+                    onClick={() => setTab(isModerator && pendingQueueCount > 0 ? 'moderation' : 'alerts')}
+                    aria-label={
+                      isModerator && pendingQueueCount > 0
+                        ? `Mở hàng đợi kiểm duyệt (${pendingQueueCount} mục chờ duyệt)`
+                        : 'Xem danh sách cảnh báo'
+                    }
+                    title={
+                      isModerator && pendingQueueCount > 0
+                        ? `${pendingQueueCount} mục chờ kiểm duyệt`
+                        : followedActiveCount > 0
+                          ? `${followedActiveCount} điểm ngập trong khu vực bạn theo dõi`
+                          : 'Danh sách cảnh báo toàn thành phố'
+                    }
+                  >
+                    <Icon name="bell" />
+                    {showBellDot && <i />}
+                  </button>
+                </div>
               </header>
 
               <div className="map-tools">
@@ -470,17 +594,24 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'alerts' && (
+        <div className="tab-pane" hidden={tab !== 'alerts'}>
           <AlertsPage
             activeAlerts={activeAlerts}
+            followedDistricts={followedDistricts}
             onSelectAlert={(alert) => setDetailAlert(alert)}
             onRefreshActive={fetchActiveAlerts}
           />
-        )}
+        </div>
 
-        {tab === 'route' && (
-          <RoutePage activeAlerts={activeAlerts} userLocation={userCoordinates} />
-        )}
+        <div className="tab-pane" hidden={tab !== 'route'}>
+          <RoutePage
+            activeAlerts={activeAlerts}
+            userLocation={userCoordinates}
+            gpsLoading={gpsSnapshot.loading}
+            onRequestGps={() => acquireGps(false)}
+            onSelectAlert={(alert) => setDetailAlert(alert)}
+          />
+        </div>
 
         {tab === 'moderation' && isModerator && (
           <ModerationPage
@@ -496,10 +627,7 @@ export default function App() {
           <AccountPage
             account={accountSession}
             refreshKey={myReportsRefreshKey}
-            onAuthenticate={(account) => {
-              setAccountSession(account)
-              showToast(`Xin chào, ${account.displayName}`)
-            }}
+            onAuthenticate={handleAuthenticated}
             onAccountUpdated={(account) => setAccountSession(account)}
             onLogout={handleLogout}
             onOpenModeration={isModerator ? () => setTab('moderation') : undefined}
@@ -513,15 +641,20 @@ export default function App() {
         gps={gpsSnapshot}
         onRefreshGps={() => acquireGps(false)}
         onClose={() => setReportOpen(false)}
-        onRequireAuth={() => setTab('profile')}
+        onRequireAuth={() => {
+          setPendingAuthIntent({ kind: 'report' })
+          setTab('profile')
+        }}
         onSubmitted={async (message) => {
           setMyReportsRefreshKey((k) => k + 1)
           void refreshModerationCount()
-          showToast(
-            'Đã gửi báo cáo ngập',
-            message,
-          )
-          setTab('profile')
+          showToast('Đã gửi báo cáo ngập', message, {
+            label: 'Xem trạng thái duyệt',
+            onClick: () => {
+              setToast(null)
+              setTab('profile')
+            },
+          })
         }}
       />
 
@@ -531,6 +664,9 @@ export default function App() {
         onClose={() => setDetailAlert(null)}
         onFocusOnMap={handleOpenAlertOnMap}
         onRequireAuth={() => {
+          if (detailAlert) {
+            setPendingAuthIntent({ kind: 'clearance', alertId: detailAlert.id })
+          }
           setDetailAlert(null)
           setTab('profile')
         }}
@@ -543,8 +679,15 @@ export default function App() {
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">
-          <b>{toast.title}</b>
-          {toast.detail && <span>{toast.detail}</span>}
+          <div className="toast-copy">
+            <b>{toast.title}</b>
+            {toast.detail && <span>{toast.detail}</span>}
+          </div>
+          {toast.actionLabel && toast.onAction && (
+            <button type="button" className="toast-action-btn" onClick={toast.onAction}>
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

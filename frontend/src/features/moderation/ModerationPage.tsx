@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CircleMarker, Polyline, Tooltip } from 'react-leaflet'
 import Icon from '../../components/Icon'
 import { moderationApi } from '../../services/api'
 import type { ModerationQueueItem } from '../../services/api'
 import {
   formatDateTimeVi,
   formatRelativeTime,
+  haversineMeters,
   roadTypeMeta,
   severityMeta,
 } from '../alerts/alert-data'
 import type { ClearanceReport, FloodAlert } from '../alerts/alert-data'
+import OpenStreetMapView from '../map/OpenStreetMapView'
 
 const AI_FLAG_LABELS: Record<string, string> = {
   OUTSIDE_HCMC_BOUNDS: 'Ngoài phạm vi TP.HCM',
@@ -37,6 +40,11 @@ function getScoreTone(score: number): 'high' | 'medium' | 'low' {
   return 'low'
 }
 
+function formatDistanceMeters(meters: number): string {
+  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`
+  return `${Math.round(meters)} m`
+}
+
 function QueueAlertCard({
   orderIndex,
   alert,
@@ -63,15 +71,35 @@ function QueueAlertCard({
       : 'Người dùng'
   const scoreTone = getScoreTone(alert.aiCheck?.score ?? 0)
 
+  const hasReporterGps =
+    typeof alert.gpsLocation?.lat === 'number' && typeof alert.gpsLocation?.lng === 'number'
+  const gpsOffsetMeters = hasReporterGps
+    ? haversineMeters(
+        { lat: alert.lat, lng: alert.lng },
+        { lat: alert.gpsLocation!.lat!, lng: alert.gpsLocation!.lng! },
+      )
+    : null
+
+  const mapFitPoints = useMemo(() => {
+    const pts: [number, number][] =
+      alert.path.length > 0
+        ? alert.path.map(({ lat, lng }) => [lat, lng] as [number, number])
+        : [[alert.lat, alert.lng]]
+    if (hasReporterGps) {
+      pts.push([alert.gpsLocation!.lat!, alert.gpsLocation!.lng!])
+    }
+    return pts
+  }, [alert.gpsLocation, alert.lat, alert.lng, alert.path, hasReporterGps])
+
   return (
     <article className="mod-card">
       <div className="mod-card-head">
         <div className="mod-head-left">
-          <span className="mod-fcfs-rank">#{orderIndex} · FCFS</span>
+          <span className="mod-fcfs-rank">#{orderIndex} · Theo thứ tự gửi</span>
           <span className="mod-type-badge type-alert">Báo ngập mới</span>
           <span
             className="detail-severity-pill"
-            style={{ color: sev.color, background: sev.bg }}
+            style={{ color: sev.textColor, background: sev.bg }}
           >
             {alert.depthCm}cm · {sev.label}
           </span>
@@ -96,9 +124,11 @@ function QueueAlertCard({
               <dd>{road.label}</dd>
             </div>
             <div>
-              <dt>Tọa độ đoạn ngập</dt>
+              <dt>GPS thiết bị người gửi</dt>
               <dd>
-                {alert.lat.toFixed(5)}, {alert.lng.toFixed(5)} ({alert.path.length} điểm)
+                {hasReporterGps
+                  ? `${alert.gpsLocation!.lat!.toFixed(5)}, ${alert.gpsLocation!.lng!.toFixed(5)} (lệch ${formatDistanceMeters(gpsOffsetMeters!)})`
+                  : 'Không có tọa độ GPS thiết bị'}
               </dd>
             </div>
             <div>
@@ -106,6 +136,54 @@ function QueueAlertCard({
               <dd>{alert.reportedAtLocal ? formatDateTimeVi(alert.reportedAtLocal) : 'Không có'}</dd>
             </div>
           </dl>
+
+          <div className="mod-map-preview" aria-label="Bản đồ đối chiếu đoạn ngập và GPS người gửi">
+            <OpenStreetMapView
+              className="mod-map-leaflet"
+              center={[alert.lat, alert.lng]}
+              zoom={15}
+              fitPoints={mapFitPoints.length > 1 ? mapFitPoints : undefined}
+              scrollWheelZoom={false}
+            >
+              {alert.path.length > 1 && (
+                <>
+                  <Polyline
+                    positions={alert.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                    pathOptions={{ color: '#ffffff', opacity: 0.95, weight: 10 }}
+                    interactive={false}
+                  />
+                  <Polyline
+                    positions={alert.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                    pathOptions={{ color: sev.color, opacity: 1, weight: 6 }}
+                    interactive={false}
+                  />
+                </>
+              )}
+              <CircleMarker
+                center={[alert.lat, alert.lng]}
+                radius={7}
+                pathOptions={{ color: '#ffffff', fillColor: sev.color, fillOpacity: 1, weight: 2.5 }}
+              >
+                <Tooltip direction="top" className="flood-depth-tooltip">
+                  Điểm ngập ({alert.depthCm}cm)
+                </Tooltip>
+              </CircleMarker>
+              {hasReporterGps && (
+                <CircleMarker
+                  center={[alert.gpsLocation!.lat!, alert.gpsLocation!.lng!]}
+                  radius={7}
+                  pathOptions={{ color: '#ffffff', fillColor: '#1a73e8', fillOpacity: 1, weight: 2.5 }}
+                >
+                  <Tooltip direction="top" className="flood-depth-tooltip">
+                    GPS người gửi (lệch {formatDistanceMeters(gpsOffsetMeters!)})
+                  </Tooltip>
+                </CircleMarker>
+              )}
+            </OpenStreetMapView>
+            <span className="mod-map-legend">
+              Đoạn ngập ({alert.path.length} điểm){hasReporterGps ? ' · Chấm xanh: GPS người gửi' : ''}
+            </span>
+          </div>
 
           {alert.note && (
             <p className="mod-user-note">
@@ -115,7 +193,7 @@ function QueueAlertCard({
 
           <div className={`mod-ai-box score-${scoreTone}`}>
             <div className="mod-ai-header">
-              <strong>AI Check: {alert.aiCheck?.score ?? 0}/100 điểm</strong>
+              <strong>Điểm tin cậy AI: {alert.aiCheck?.score ?? 0}/100 điểm</strong>
               <span>
                 {scoreTone === 'high'
                   ? 'Độ tin cậy tốt'
@@ -178,6 +256,7 @@ function QueueAlertCard({
         </div>
 
         <input
+          aria-label="Ghi chú kiểm duyệt báo ngập"
           className="mod-note-input"
           value={note}
           onChange={(event) => setNote(event.target.value)}
@@ -244,7 +323,7 @@ function QueueClearanceCard({
     <article className={`mod-card ${suspicious ? 'is-suspicious' : ''}`}>
       <div className="mod-card-head">
         <div className="mod-head-left">
-          <span className="mod-fcfs-rank">#{orderIndex} · FCFS</span>
+          <span className="mod-fcfs-rank">#{orderIndex} · Theo thứ tự gửi</span>
           <span className={`mod-type-badge ${suspicious ? 'type-suspicious' : 'type-clearance'}`}>
             {suspicious ? 'Báo hết ngập nghi vấn' : 'Báo đã hết ngập'}
           </span>
@@ -284,9 +363,9 @@ function QueueClearanceCard({
           <div className={`mod-ai-box ${suspicious ? 'score-low' : 'score-high'}`}>
             <div className="mod-ai-header">
               <strong>
-                AI Chống báo giả: {clearance.aiCheck?.score ?? 0}/100 điểm
+                Điểm tin cậy rút nước: {clearance.aiCheck?.score ?? 0}/100 điểm
               </strong>
-              <span>{suspicious ? 'Cảnh báo nghi vấn (Griefing)' : 'Hợp lệ · Chờ xác nhận'}</span>
+              <span>{suspicious ? 'Cảnh báo nghi vấn báo giả' : 'Hợp lệ · Chờ xác nhận'}</span>
             </div>
             <p>{clearance.aiCheck?.reason || 'Đang chờ Kiểm duyệt viên xác minh.'}</p>
           </div>
@@ -309,6 +388,7 @@ function QueueClearanceCard({
 
       <div className="mod-controls">
         <input
+          aria-label="Ghi chú xử lý báo hết ngập"
           className="mod-note-input"
           value={note}
           onChange={(event) => setNote(event.target.value)}
@@ -355,23 +435,32 @@ export default function ModerationPage({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
-  const loadQueue = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const data = await moderationApi.getQueue()
-      setQueue(data.queue)
-      setCounts(data.counts)
-      onQueueCountChange?.(data.counts.total)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải hàng đợi kiểm duyệt.')
-    } finally {
-      setLoading(false)
-    }
-  }, [onQueueCountChange])
+  const loadQueue = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true)
+      setError('')
+      try {
+        const data = await moderationApi.getQueue()
+        setQueue(data.queue)
+        setCounts(data.counts)
+        onQueueCountChange?.(data.counts.total)
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Không thể tải hàng đợi kiểm duyệt.')
+        }
+      } finally {
+        if (!silent) setLoading(false)
+      }
+    },
+    [onQueueCountChange],
+  )
 
   useEffect(() => {
-    void loadQueue()
+    void loadQueue(false)
+    const timer = window.setInterval(() => {
+      void loadQueue(true)
+    }, 45_000)
+    return () => window.clearInterval(timer)
   }, [loadQueue])
 
   const filteredQueue = useMemo(
@@ -388,7 +477,7 @@ export default function ModerationPage({
     setError('')
     try {
       const res = await moderationApi.moderateAlert(alertId, payload)
-      await Promise.all([loadQueue(), Promise.resolve(onModerated(res.message))])
+      await Promise.all([loadQueue(false), Promise.resolve(onModerated(res.message))])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý báo cáo ngập.')
     } finally {
@@ -404,7 +493,7 @@ export default function ModerationPage({
     setError('')
     try {
       const res = await moderationApi.moderateClearance(clearanceId, payload)
-      await Promise.all([loadQueue(), Promise.resolve(onModerated(res.message))])
+      await Promise.all([loadQueue(false), Promise.resolve(onModerated(res.message))])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý báo cáo hết ngập.')
     } finally {
@@ -417,13 +506,13 @@ export default function ModerationPage({
       <div className="page-container moderation-container">
         <header className="page-header">
           <div>
-            <p>Điều phối viên · First Come First Serve (Cũ nhất lên đầu)</p>
+            <p>Điều phối viên · Ưu tiên theo thứ tự gửi (Cũ nhất lên đầu)</p>
             <h1>Hàng đợi kiểm duyệt</h1>
           </div>
           <button
             type="button"
             className="icon-button"
-            onClick={() => void loadQueue()}
+            onClick={() => void loadQueue(false)}
             aria-label="Làm mới hàng đợi"
           >
             <Icon name="refresh" size={19} />
@@ -455,7 +544,7 @@ export default function ModerationPage({
             className={filterType === 'all' ? 'active' : ''}
             onClick={() => setFilterType('all')}
           >
-            Tất cả theo thứ tự gửi <span>{counts.total}</span>
+            Tất cả <span>{counts.total}</span>
           </button>
           <button
             type="button"

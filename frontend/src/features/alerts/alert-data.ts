@@ -84,10 +84,49 @@ export type ClearanceReport = {
   createdAt: string
 }
 
-export const severityMeta: Record<Severity, { label: string; color: string; bg: string }> = {
-  critical: { label: 'Nguy hiểm', color: '#d93025', bg: '#fdeceb' },
-  warning: { label: 'Cảnh báo', color: '#e07a16', bg: '#fef3d6' },
-  watch: { label: 'Theo dõi', color: '#c49000', bg: '#fef8e1' },
+export const severityMeta: Record<
+  Severity,
+  { label: string; color: string; textColor: string; bg: string }
+> = {
+  critical: { label: 'Nguy hiểm', color: '#d93025', textColor: '#b91c1c', bg: '#fdeceb' },
+  warning: { label: 'Cảnh báo', color: '#e07a16', textColor: '#9a3412', bg: '#fef3d6' },
+  watch: { label: 'Theo dõi', color: '#d49b00', textColor: '#854d0e', bg: '#fef8e1' },
+}
+
+function normalizeVietnamese(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim()
+}
+
+export function matchesFollowedDistricts(alert: FloodAlert, districts: string[] = []): boolean {
+  if (!districts || districts.length === 0) return false
+  const haystack = normalizeVietnamese(
+    `${alert.address} ${alert.startLocation} ${alert.endLocation} ${alert.note}`,
+  )
+  return districts.some((district) => {
+    const needle = normalizeVietnamese(district)
+    if (!needle) return false
+    if (haystack.includes(needle)) return true
+    const stripped = needle.replace(/^(quan|huyen|tp\.?\s*)\s*/, '')
+    return stripped.length >= 2 && haystack.includes(stripped)
+  })
+}
+
+export function haversineMeters(a: Coordinate, b: Coordinate): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const earthRadius = 6_371_000
+  const dLat = toRad(b.lat - a.lat)
+  const dLng = toRad(b.lng - a.lng)
+  const sinLat = Math.sin(dLat / 2)
+  const sinLng = Math.sin(dLng / 2)
+  const h =
+    sinLat * sinLat
+    + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng
+  return 2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
 export const roadTypeMeta: Record<

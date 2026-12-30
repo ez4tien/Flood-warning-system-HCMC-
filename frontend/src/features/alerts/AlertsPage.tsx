@@ -2,28 +2,37 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Icon from '../../components/Icon'
 import { alertsApi } from '../../services/api'
 import AlertCard from './AlertCard'
-import { severityMeta } from './alert-data'
+import { matchesFollowedDistricts, severityMeta } from './alert-data'
 import type { FloodAlert, Severity } from './alert-data'
 
 type AlertsPageProps = {
   activeAlerts: FloodAlert[]
+  followedDistricts?: string[]
   onSelectAlert: (alert: FloodAlert) => void
   onRefreshActive: () => Promise<void>
 }
 
 export default function AlertsPage({
   activeAlerts,
+  followedDistricts = [],
   onSelectAlert,
   onRefreshActive,
 }: AlertsPageProps) {
   const [subTab, setSubTab] = useState<'active' | 'history'>('active')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
+  const [onlyFollowed, setOnlyFollowed] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [historyAlerts, setHistoryAlerts] = useState<FloodAlert[]>([])
   const [remoteResults, setRemoteResults] = useState<FloodAlert[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (followedDistricts.length === 0) {
+      setOnlyFollowed(false)
+    }
+  }, [followedDistricts.length])
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -85,13 +94,36 @@ export default function AlertsPage({
   }, [subTab, severityFilter, debouncedSearch])
 
   const displayedAlerts = useMemo(() => {
-    if (remoteResults !== null) return remoteResults
-    return subTab === 'active' ? activeAlerts : historyAlerts
-  }, [activeAlerts, historyAlerts, remoteResults, subTab])
+    const base = remoteResults !== null
+      ? remoteResults
+      : subTab === 'active'
+        ? activeAlerts
+        : historyAlerts
+
+    const filtered = onlyFollowed && followedDistricts.length > 0
+      ? base.filter((item) => matchesFollowedDistricts(item, followedDistricts))
+      : base
+
+    if (followedDistricts.length === 0 || subTab !== 'active') return filtered
+
+    return [...filtered].sort((a, b) => {
+      const aMatch = matchesFollowedDistricts(a, followedDistricts) ? 1 : 0
+      const bMatch = matchesFollowedDistricts(b, followedDistricts) ? 1 : 0
+      return bMatch - aMatch
+    })
+  }, [activeAlerts, followedDistricts, historyAlerts, onlyFollowed, remoteResults, subTab])
 
   const criticalActiveCount = useMemo(
     () => activeAlerts.filter((item) => item.severity === 'critical').length,
     [activeAlerts],
+  )
+
+  const followedActiveCount = useMemo(
+    () =>
+      followedDistricts.length > 0
+        ? activeAlerts.filter((item) => matchesFollowedDistricts(item, followedDistricts)).length
+        : 0,
+    [activeAlerts, followedDistricts],
   )
 
   const handleManualRefresh = async () => {
@@ -199,6 +231,7 @@ export default function AlertsPage({
             <button
               key={value}
               type="button"
+              aria-pressed={severityFilter === value}
               className={severityFilter === value ? 'active' : ''}
               onClick={() => setSeverityFilter(value)}
             >
@@ -208,6 +241,17 @@ export default function AlertsPage({
               {label}
             </button>
           ))}
+
+          {followedDistricts.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={onlyFollowed}
+              className={`followed-filter-pill ${onlyFollowed ? 'active' : ''}`}
+              onClick={() => setOnlyFollowed((prev) => !prev)}
+            >
+              Khu vực theo dõi ({followedActiveCount})
+            </button>
+          )}
         </div>
 
         <div className="section-title">
@@ -223,6 +267,7 @@ export default function AlertsPage({
               <AlertCard
                 key={alert.id}
                 alert={alert}
+                inFollowedDistrict={matchesFollowedDistricts(alert, followedDistricts)}
                 onClick={() => onSelectAlert(alert)}
               />
             ))}
@@ -232,11 +277,13 @@ export default function AlertsPage({
             <strong>
               {loading
                 ? 'Đang tải dữ liệu cảnh báo...'
-                : debouncedSearch
-                  ? `Không tìm thấy kết quả cho "${debouncedSearch}"`
-                  : subTab === 'active'
-                    ? 'Hiện chưa có tuyến đường nào đang ngập'
-                    : 'Chưa có bản ghi lịch sử ngập'}
+                : onlyFollowed
+                  ? 'Không có điểm ngập nào trong các quận bạn đang theo dõi'
+                  : debouncedSearch
+                    ? `Không tìm thấy kết quả cho "${debouncedSearch}"`
+                    : subTab === 'active'
+                      ? 'Hiện chưa có tuyến đường nào đang ngập'
+                      : 'Chưa có bản ghi lịch sử ngập'}
             </strong>
             <p>
               {subTab === 'active'

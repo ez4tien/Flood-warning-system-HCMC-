@@ -7,7 +7,7 @@ export type MapLayerStyle = 'standard' | 'light' | 'satellite'
 
 export const MAP_LAYER_CONFIGS: Record<
   MapLayerStyle,
-  { label: string; url: string; attribution: string }
+  { label: string; url: string; attribution: string; tileClassName?: string }
 > = {
   standard: {
     label: 'Bản đồ chuẩn OSM',
@@ -17,9 +17,10 @@ export const MAP_LAYER_CONFIGS: Record<
   },
   light: {
     label: 'Nền sáng tương phản',
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    tileClassName: 'osm-tile-high-contrast-light',
   },
   satellite: {
     label: 'Ảnh vệ tinh thực địa',
@@ -50,7 +51,18 @@ function MapViewport({ focus, fitPoints }: Pick<OpenStreetMapViewProps, 'focus' 
   const [focusLat, focusLng] = focus?.position ?? [0, 0]
 
   useEffect(() => {
+    const container = map.getContainer()
+    if (!container || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false })
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [map])
+
+  useEffect(() => {
     if (fitPoints && fitPoints.length > 1) {
+      map.invalidateSize({ animate: false })
       map.fitBounds(fitPoints, { padding: [28, 28], maxZoom: 16 })
     }
   }, [fitPoints, map])
@@ -89,6 +101,7 @@ export default function OpenStreetMapView({
         key={layerStyle}
         url={tile.url}
         attribution={tile.attribution}
+        className={tile.tileClassName}
       />
       <MapViewport focus={focus} fitPoints={fitPoints} />
       {children}

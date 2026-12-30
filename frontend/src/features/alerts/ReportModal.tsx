@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CircleMarker, Polyline } from 'react-leaflet'
 import Icon from '../../components/Icon'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog'
 import { alertsApi, routesApi } from '../../services/api'
 import type { AccountProfile } from '../account/account-data'
 import OpenStreetMapView from '../map/OpenStreetMapView'
@@ -32,9 +33,9 @@ type ReportModalProps = {
 }
 
 const DEPTH_MILESTONES = [
-  { cm: 12, text: '<15cm: Ngập mắt cá' },
-  { cm: 28, text: '20–35cm: Nửa bánh / ống pô' },
-  { cm: 48, text: '>=40cm: Ngập yên / chết máy' },
+  { cm: 12, text: '<15cm: Ngập mắt cá', matches: (depth: number) => depth < 15 },
+  { cm: 28, text: '20–35cm: Nửa bánh / ống pô', matches: (depth: number) => depth >= 20 && depth <= 35 },
+  { cm: 48, text: '>=40cm: Ngập yên / chết máy', matches: (depth: number) => depth >= 40 },
 ]
 
 export default function ReportModal({
@@ -46,10 +47,11 @@ export default function ReportModal({
   onRequireAuth,
   onSubmitted,
 }: ReportModalProps) {
+  const sheetRef = useRef<HTMLElement | null>(null)
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
-  const [startLocation, setStartLocation] = useState('Cầu vượt Nguyễn Hữu Cảnh')
-  const [endLocation, setEndLocation] = useState('Hẻm Vạn Khoa')
+  const [startLocation, setStartLocation] = useState('')
+  const [endLocation, setEndLocation] = useState('')
   const [segmentPath, setSegmentPath] = useState<Coordinate[]>([])
   const [segmentLoading, setSegmentLoading] = useState(false)
   const [segmentError, setSegmentError] = useState('')
@@ -73,10 +75,35 @@ export default function ReportModal({
     }
   }, [photoPreview])
 
+  const hasUnsavedDraft = Boolean(
+    photoFile || startLocation.trim() || endLocation.trim() || note.trim(),
+  )
+
+  const handleRequestClose = useCallback(() => {
+    if (submitting || segmentLoading) return
+    if (hasUnsavedDraft && !window.confirm('Bạn có thông tin báo ngập chưa gửi. Đóng cửa sổ này?')) {
+      return
+    }
+    onClose()
+  }, [hasUnsavedDraft, onClose, segmentLoading, submitting])
+
+  useAccessibleDialog(open, sheetRef, handleRequestClose)
+
   if (!open) return null
 
   const severity = computeSeverityFromDepth(depthCm)
   const sevMeta = severityMeta[severity]
+  const isBusy = submitting || segmentLoading
+
+  const handleFillStartFromGps = () => {
+    if (gps.lat !== undefined && gps.lng !== undefined) {
+      setStartLocation(`${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`)
+      setSegmentPath([])
+      setSegmentError('')
+    } else {
+      onRefreshGps()
+    }
+  }
 
   const resolveSegmentPath = async (): Promise<Coordinate[] | null> => {
     if (!startLocation.trim() || !endLocation.trim()) {
@@ -108,6 +135,7 @@ export default function ReportModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (isBusy) return
     if (!account) {
       onRequireAuth()
       return
@@ -150,10 +178,11 @@ export default function ReportModal({
         },
       })
 
-      // Reset form after clean submission
       setPhotoFile(null)
       if (photoPreview) URL.revokeObjectURL(photoPreview)
       setPhotoPreview(null)
+      setStartLocation('')
+      setEndLocation('')
       setSegmentPath([])
       setNote('')
 
@@ -167,17 +196,25 @@ export default function ReportModal({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
-      <section className="report-sheet">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="report-modal-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) handleRequestClose()
+      }}
+    >
+      <section className="report-sheet" ref={sheetRef} tabIndex={-1}>
         <header>
-          <button type="button" onClick={onClose} aria-label="Đóng cửa sổ báo ngập">
-            <Icon name="back" />
-          </button>
+          <span />
           <div>
             <small>Đóng góp cộng đồng</small>
             <h2 id="report-modal-title">Báo cáo điểm ngập</h2>
           </div>
-          <span />
+          <button type="button" onClick={handleRequestClose} aria-label="Đóng cửa sổ báo ngập">
+            <Icon name="close" size={20} />
+          </button>
         </header>
 
         {!account ? (
@@ -209,7 +246,7 @@ export default function ReportModal({
                 <>
                   <span><Icon name="camera" size={28} /></span>
                   <strong>Tải lên / chụp ảnh hiện trường</strong>
-                  <small>Ảnh tải trực tiếp lên Cloudinary giúp AI chấm điểm tin cậy cao hơn</small>
+                  <small>Ảnh hiện trường giúp tăng điểm tin cậy và rút ngắn thời gian duyệt</small>
                 </>
               )}
               <input
@@ -247,7 +284,7 @@ export default function ReportModal({
                   <Icon name="clock" size={18} />
                   <div>
                     <strong>{formatDateTimeVi(reportedAtLocal)}</strong>
-                    <small>Giờ thiết bị (ISO): {reportedAtLocal}</small>
+                    <small>Tự động ghi nhận theo đồng hồ thiết bị khi gửi</small>
                   </div>
                 </div>
                 <button
@@ -272,7 +309,13 @@ export default function ReportModal({
             <div className="form-block segment-form">
               <div className="segment-form-heading">
                 <label>Đoạn đường bị ngập</label>
-                <span>Nhập mốc đầu & mốc cuối</span>
+                <button
+                  type="button"
+                  className="use-gps-chip"
+                  onClick={handleFillStartFromGps}
+                >
+                  {gps.lat !== undefined ? 'Điền mốc đầu bằng GPS' : 'Lấy GPS hiện tại'}
+                </button>
               </div>
               <div className="segment-endpoints">
                 <span className="segment-point start" aria-hidden="true" />
@@ -310,7 +353,7 @@ export default function ReportModal({
                 className="segment-preview-button"
                 type="button"
                 onClick={() => void resolveSegmentPath()}
-                disabled={segmentLoading}
+                disabled={isBusy}
               >
                 <Icon name="route" size={17} />
                 {segmentLoading
@@ -395,7 +438,7 @@ export default function ReportModal({
                 <label htmlFor="depth-range-input">Mực ngập ước tính</label>
                 <span
                   className="depth-live-pill"
-                  style={{ color: sevMeta.color, background: sevMeta.bg }}
+                  style={{ color: sevMeta.textColor, background: sevMeta.bg }}
                 >
                   {depthCm} cm · {sevMeta.label}
                 </span>
@@ -419,7 +462,7 @@ export default function ReportModal({
                   <span>60cm</span>
                   <span>80cm</span>
                 </div>
-                <p className="depth-impact-text" style={{ color: sevMeta.color }}>
+                <p className="depth-impact-text" style={{ color: sevMeta.textColor }}>
                   {getDepthImpactLabel(depthCm)}
                 </p>
                 <div className="depth-presets">
@@ -427,7 +470,7 @@ export default function ReportModal({
                     <button
                       key={preset.cm}
                       type="button"
-                      className={Math.abs(depthCm - preset.cm) <= 4 ? 'active' : ''}
+                      className={preset.matches(depthCm) ? 'active' : ''}
                       onClick={() => setDepthCm(preset.cm)}
                     >
                       {preset.text}
@@ -438,10 +481,11 @@ export default function ReportModal({
             </div>
 
             <div className="form-block">
-              <label>
+              <label htmlFor="report-note-input">
                 Ghi chú hiện trường <span>Không bắt buộc</span>
               </label>
               <textarea
+                id="report-note-input"
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="Ví dụ: Nước chảy xiết bên làn xe máy, nên đi sát làn giữa hoặc quay đầu..."
@@ -450,9 +494,13 @@ export default function ReportModal({
 
             {submitError && <p className="segment-error" role="alert">{submitError}</p>}
 
-            <button className="submit-report" type="submit" disabled={submitting}>
+            <button className="submit-report" type="submit" disabled={isBusy}>
               <Icon name="check" size={19} />
-              {submitting ? 'Đang tải ảnh & gửi báo cáo...' : 'Gửi báo cáo ngập'}
+              {segmentLoading
+                ? 'Đang khớp đoạn đường & gửi báo cáo...'
+                : submitting
+                  ? 'Đang tải ảnh & gửi báo cáo...'
+                  : 'Gửi báo cáo ngập'}
             </button>
 
             <p className="report-note">

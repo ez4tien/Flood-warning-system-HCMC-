@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import Icon from '../../components/Icon'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog'
 import { alertsApi } from '../../services/api'
 import type { AccountProfile } from '../account/account-data'
 import {
@@ -30,6 +31,7 @@ export default function AlertDetailDrawer({
   onRequireAuth,
   onAlertUpdated,
 }: AlertDetailDrawerProps) {
+  const drawerRef = useRef<HTMLElement | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [clearanceOpen, setClearanceOpen] = useState(false)
   const [clearanceNote, setClearanceNote] = useState('')
@@ -37,6 +39,8 @@ export default function AlertDetailDrawer({
   const [clearancePreview, setClearancePreview] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  useAccessibleDialog(Boolean(alert), drawerRef, onClose)
 
   useEffect(() => {
     setClearanceOpen(false)
@@ -97,13 +101,21 @@ export default function AlertDetailDrawer({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="alert-detail-title">
-      <section className="detail-drawer">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="alert-detail-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section className="detail-drawer" ref={drawerRef} tabIndex={-1}>
         <header className="detail-drawer-header">
           <div className="detail-badges">
             <span
               className="detail-severity-pill"
-              style={{ color: sev.color, background: sev.bg }}
+              style={{ color: sev.textColor, background: sev.bg }}
             >
               {sev.label} · {alert.depthCm}cm
             </span>
@@ -130,7 +142,7 @@ export default function AlertDetailDrawer({
             </p>
           )}
 
-          <p className="detail-impact-banner" style={{ borderLeftColor: sev.color }}>
+          <p className="detail-impact-banner" style={{ borderColor: sev.color }}>
             {getDepthImpactLabel(alert.depthCm)}
           </p>
 
@@ -252,6 +264,7 @@ export default function AlertDetailDrawer({
               )}
 
               <textarea
+                aria-label="Ghi chú xác nhận đã hết ngập"
                 value={clearanceNote}
                 onChange={(event) => setClearanceNote(event.target.value)}
                 placeholder="Ghi chú thêm (VD: Nước đã rút sát vỉa hè, xe lưu thông bình thường...)"
