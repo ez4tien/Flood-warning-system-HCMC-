@@ -1,149 +1,407 @@
-import { useState } from 'react'
-import { demoAccount, getReportCommunityStatus } from './account-data'
-import type { AccountProfile, ReportCommunityStatus } from './account-data'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import Icon from '../../components/Icon'
+import { alertsApi, authApi } from '../../services/api'
+import {
+  alertStatusMeta,
+  formatDateTimeVi,
+  roadTypeMeta,
+} from '../alerts/alert-data'
+import type { ClearanceReport, FloodAlert } from '../alerts/alert-data'
 import AccountAuth from './AccountAuth'
+import { formatMemberSince, HCMC_DISTRICTS } from './account-data'
+import type { AccountProfile } from './account-data'
 
 type AccountPageProps = {
   account: AccountProfile | null
+  refreshKey?: number
   onAuthenticate: (account: AccountProfile) => void
+  onAccountUpdated: (account: AccountProfile) => void
   onLogout: () => void
+  onOpenModeration?: () => void
 }
+
+type MyReportFilter = 'all' | 'pending' | 'active' | 'history' | 'rejected'
 
 function VerifiedMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
-      <path d="M10 1.8 12.2 3l2.5-.1.9 2.3 2 1.5-.6 2.4.6 2.4-2 1.5-.9 2.3-2.5-.1-2.2 1.2-2.2-1.2-2.5.1-.9-2.3-2-1.5.6-2.4-.6-2.4 2-1.5.9-2.3 2.5.1L10 1.8Z" fill="currentColor" />
-      <path d="m6.6 10 2.2 2.1 4.7-4.6" stroke="white" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M10 1.8 12.2 3l2.5-.1.9 2.3 2 1.5-.6 2.4.6 2.4-2 1.5-.9 2.3-2.5-.1-2.2 1.2-2.2-1.2-2.5.1-.9-2.3-2-1.5.6-2.4-.6-2.4 2-1.5.9-2.3 2.5.1L10 1.8Z"
+        fill="currentColor"
+      />
+      <path
+        d="m6.6 10 2.2 2.1 4.7-4.6"
+        stroke="white"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
 
-function ReportStatus({ status }: { status: ReturnType<typeof getReportCommunityStatus> }) {
-  const labels = {
-    confirmed: 'Cộng đồng xác nhận',
-    disputed: 'Cộng đồng phản bác',
-    pending: 'Chưa đủ đánh giá',
-  }
+export default function AccountPage({
+  account,
+  refreshKey = 0,
+  onAuthenticate,
+  onAccountUpdated,
+  onLogout,
+  onOpenModeration,
+}: AccountPageProps) {
+  const [myAlerts, setMyAlerts] = useState<FloodAlert[]>([])
+  const [myClearances, setMyClearances] = useState<ClearanceReport[]>([])
+  const [loadingReports, setLoadingReports] = useState(false)
+  const [reportFilter, setReportFilter] = useState<MyReportFilter>('all')
 
-  return <span className={`report-status ${status}`}>{labels[status]}</span>
-}
+  const [displayName, setDisplayName] = useState(account?.displayName ?? '')
+  const [selectedDistricts, setSelectedDistricts] = useState<string[]>(
+    account?.alertDistricts ?? [],
+  )
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [settingsNotice, setSettingsNotice] = useState('')
+  const [settingsError, setSettingsError] = useState('')
 
-function AccountSettingIcon({ kind }: { kind: 'bell' | 'shield' | 'settings' }) {
-  if (kind === 'bell') {
-    return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /></svg>
-  }
-  if (kind === 'shield') {
-    return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M12 22s8-3 8-10V5l-8-3-8 3v7c0 7 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>
-  }
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" /></svg>
-}
+  useEffect(() => {
+    if (account) {
+      setDisplayName(account.displayName)
+      setSelectedDistricts(account.alertDistricts ?? [])
+    }
+  }, [account])
 
-export default function AccountPage({ account, onAuthenticate, onLogout }: AccountPageProps) {
-  const [reportFilter, setReportFilter] = useState<'all' | ReportCommunityStatus>('all')
+  const fetchMyContributions = useCallback(async () => {
+    if (!account) return
+    setLoadingReports(true)
+    try {
+      const data = await alertsApi.mine()
+      setMyAlerts(data.alerts)
+      setMyClearances(data.clearances)
+    } catch {
+      // Keep previous list if offline
+    } finally {
+      setLoadingReports(false)
+    }
+  }, [account])
+
+  useEffect(() => {
+    void fetchMyContributions()
+  }, [fetchMyContributions, refreshKey])
+
+  const counts = useMemo(() => {
+    const pending = myAlerts.filter((a) => a.status === 'pending').length
+    const active = myAlerts.filter((a) => a.status === 'active').length
+    const history = myAlerts.filter(
+      (a) => a.status === 'resolved' || a.status === 'expired',
+    ).length
+    const rejected = myAlerts.filter((a) => a.status === 'rejected').length
+    return {
+      all: myAlerts.length,
+      pending,
+      active,
+      history,
+      rejected,
+      approvedTotal: active + history,
+    }
+  }, [myAlerts])
+
+  const filteredAlerts = useMemo(() => {
+    if (reportFilter === 'all') return myAlerts
+    if (reportFilter === 'history') {
+      return myAlerts.filter((a) => a.status === 'resolved' || a.status === 'expired')
+    }
+    return myAlerts.filter((a) => a.status === reportFilter)
+  }, [myAlerts, reportFilter])
 
   if (!account) return <AccountAuth onAuthenticate={onAuthenticate} />
 
-  const confirmedReports = account.reports.filter((report) => getReportCommunityStatus(report.feedback) === 'confirmed').length
-  const correctFeedback = account.reports.reduce((total, report) => total + report.feedback.correctVotes, 0)
-  const helpfulFeedback = account.reports.reduce((total, report) => total + report.feedback.helpfulVotes, 0)
-  const reportCounts: Record<'all' | ReportCommunityStatus, number> = {
-    all: account.reports.length,
-    confirmed: account.reports.filter((report) => getReportCommunityStatus(report.feedback) === 'confirmed').length,
-    pending: account.reports.filter((report) => getReportCommunityStatus(report.feedback) === 'pending').length,
-    disputed: account.reports.filter((report) => getReportCommunityStatus(report.feedback) === 'disputed').length,
+  const toggleDistrict = (district: string) => {
+    setSelectedDistricts((current) =>
+      current.includes(district)
+        ? current.filter((item) => item !== district)
+        : [...current, district],
+    )
   }
-  const reportFilters: { id: 'all' | ReportCommunityStatus; label: string }[] = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'confirmed', label: 'Đã xác nhận' },
-    { id: 'pending', label: 'Chờ xác minh' },
-    { id: 'disputed', label: 'Cần xem lại' },
+
+  const handleSaveSettings = async (event: FormEvent) => {
+    event.preventDefault()
+    setSavingSettings(true)
+    setSettingsError('')
+    setSettingsNotice('')
+
+    try {
+      const payload: {
+        displayName: string
+        alertDistricts: string[]
+        currentPassword?: string
+        newPassword?: string
+      } = {
+        displayName: displayName.trim(),
+        alertDistricts: selectedDistricts,
+      }
+
+      if (newPassword.trim()) {
+        payload.currentPassword = currentPassword
+        payload.newPassword = newPassword
+      }
+
+      const res = await authApi.updateSettings(payload)
+      onAccountUpdated(res.user)
+      setCurrentPassword('')
+      setNewPassword('')
+      setSettingsNotice('Đã lưu cập nhật thiết lập tài khoản.')
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Không thể lưu thiết lập.')
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
+  const filterButtons: { id: MyReportFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'Tất cả', count: counts.all },
+    { id: 'pending', label: 'Chờ duyệt', count: counts.pending },
+    { id: 'active', label: 'Đang hiển thị', count: counts.active },
+    { id: 'history', label: 'Đã gỡ / Lịch sử', count: counts.history },
+    { id: 'rejected', label: 'Từ chối', count: counts.rejected },
   ]
-  const filteredReports = account.reports.filter((report) =>
-    reportFilter === 'all' || getReportCommunityStatus(report.feedback) === reportFilter,
-  )
 
   return (
     <section className="app-page profile-page">
       <div className="page-container">
-      <header className="page-header">
-        <div><p>Hồ sơ & thiết lập</p><h1>Cá nhân</h1></div>
-        <button className="account-logout-button" type="button" onClick={onLogout}>Đăng xuất</button>
-      </header>
-
-      <div className="profile-card">
-        <div className="avatar">{account.initials}</div>
-        <div className="account-identity">
-          <h2>{account.displayName}</h2>
-          <p>{account.memberSince}</p>
-          {account.email && <p className="account-email">{account.email}</p>}
-        </div>
-        {account.contributorStatus === 'verified' && (
-          <span className="contributor-badge"><VerifiedMark /> Đã kiểm chứng</span>
-        )}
-      </div>
-      <p className="badge-explanation">Ghi nhận quá trình đóng góp; không đảm bảo mọi báo cáo mới đều chính xác.</p>
-
-      <section className="account-details" aria-labelledby="account-details-title">
-        <h2 id="account-details-title">Thông tin tài khoản</h2>
-        <dl>
-          <div><dt>Email</dt><dd>{account.email || 'Chưa cập nhật'}</dd></div>
-          <div><dt>Thành viên từ</dt><dd>{account.memberSince.replace(/^Tham gia\s*/i, '')}</dd></div>
-          <div><dt>Trạng thái đóng góp</dt><dd>{account.contributorStatus === 'verified' ? 'Đã kiểm chứng' : account.contributorStatus === 'under-review' ? 'Đang xem xét' : 'Chưa kiểm chứng'}</dd></div>
-        </dl>
-      </section>
-
-      <div className="contribution">
-        <div><strong>{account.reports.length.toString().padStart(2, '0')}</strong><span>Báo cáo</span></div>
-        <div><strong>{confirmedReports.toString().padStart(2, '0')}</strong><span>Được xác nhận</span></div>
-        <div><strong className="contribution-split">{correctFeedback} / {helpfulFeedback}</strong><span>Lượt đúng / hữu ích</span></div>
-      </div>
-
-      <div className="section-title account-section-title">
-        <h2>Báo cáo của tôi</h2>
-        <span>Đánh giá từ cộng đồng</span>
-      </div>
-      <p className="report-status-note">Trạng thái cần ít nhất 5 lượt đánh giá đúng/sai; lượt “hữu ích” được tính riêng.</p>
-      <div className="report-filter-list" role="group" aria-label="Lọc báo cáo theo trạng thái">
-        {reportFilters.map((filter) => (
-          <button
-            aria-pressed={reportFilter === filter.id}
-            className={reportFilter === filter.id ? 'active' : ''}
-            key={filter.id}
-            onClick={() => setReportFilter(filter.id)}
-            type="button"
-          >
-            {filter.label}<span>{reportCounts[filter.id]}</span>
+        <header className="page-header">
+          <div>
+            <p>Hồ sơ & thiết lập</p>
+            <h1>Cá nhân</h1>
+          </div>
+          <button className="account-logout-button" type="button" onClick={onLogout}>
+            Đăng xuất
           </button>
-        ))}
-      </div>
-      <div className="account-report-list" aria-live="polite">
-        {filteredReports.length > 0 ? filteredReports.map((report) => (
-          <article className="account-report-card" key={report.id}>
-            <div className="account-report-heading">
-              <ReportStatus status={getReportCommunityStatus(report.feedback)} />
-              <time>{report.reportedAt}</time>
-            </div>
-            <h3>{report.title}</h3>
-            <p className="account-report-address">{report.address}</p>
-            <div className="report-feedback">
-              <span><b>{report.feedback.correctVotes}</b> đúng</span>
-              <span><b>{report.feedback.helpfulVotes}</b> hữu ích</span>
-              {report.feedback.incorrectVotes > 0 && <span><b>{report.feedback.incorrectVotes}</b> không đúng</span>}
-            </div>
-          </article>
-        )) : (
-          <p className="account-empty-reports">
-            {account.reports.length === 0 ? 'Bạn chưa có báo cáo nào.' : 'Không có báo cáo trong danh mục này.'}
-          </p>
-        )}
-      </div>
+        </header>
 
-      <h3 className="settings-title">Thiết lập trên thiết bị</h3>
-      <div className="settings-list">
-        <button><span><AccountSettingIcon kind="bell" /></span><div><strong>Khu vực nhận cảnh báo</strong><small>Bình Thạnh, Quận 1</small></div><b aria-hidden="true">›</b></button>
-        <button><span><AccountSettingIcon kind="shield" /></span><div><strong>Quyền riêng tư</strong><small>Vị trí chỉ dùng khi cần</small></div><b aria-hidden="true">›</b></button>
-        <button><span><AccountSettingIcon kind="settings" /></span><div><strong>Cài đặt ứng dụng</strong><small>Thông báo, ngôn ngữ</small></div><b aria-hidden="true">›</b></button>
-      </div>
+        <div className="profile-card">
+          <div className="avatar">{account.initials}</div>
+          <div className="account-identity">
+            <h2>{account.displayName}</h2>
+            <p>{formatMemberSince(account.createdAt)}</p>
+            <p className="account-email">{account.email}</p>
+          </div>
+          {account.role === 'moderator' ? (
+            <span className="contributor-badge">
+              <VerifiedMark /> Kiểm duyệt viên
+            </span>
+          ) : account.contributorStatus === 'verified' ? (
+            <span className="contributor-badge">
+              <VerifiedMark /> Đã kiểm chứng
+            </span>
+          ) : null}
+        </div>
+
+        {account.role === 'moderator' && onOpenModeration && (
+          <div className="moderator-shortcut-banner">
+            <div>
+              <strong>Quyền Điều phối viên TP.HCM đang hoạt động</strong>
+              <span>Kiểm tra hàng đợi FCFS để duyệt báo ngập mới và yêu cầu gỡ ngập.</span>
+            </div>
+            <button type="button" onClick={onOpenModeration}>
+              Mở Kiểm duyệt
+            </button>
+          </div>
+        )}
+
+        <div className="contribution">
+          <div>
+            <strong>{counts.all.toString().padStart(2, '0')}</strong>
+            <span>Báo ngập đã gửi</span>
+          </div>
+          <div>
+            <strong>{counts.pending.toString().padStart(2, '0')}</strong>
+            <span>Đang chờ duyệt</span>
+          </div>
+          <div>
+            <strong>{counts.approvedTotal.toString().padStart(2, '0')}</strong>
+            <span>Đã được duyệt</span>
+          </div>
+        </div>
+
+        <div className="section-title account-section-title">
+          <h2>Báo cáo ngập của tôi</h2>
+          <button
+            type="button"
+            className="inline-refresh-link"
+            onClick={() => void fetchMyContributions()}
+          >
+            <Icon name="refresh" size={14} /> Làm mới
+          </button>
+        </div>
+
+        <div className="report-filter-list" role="group" aria-label="Lọc báo cáo theo trạng thái">
+          {filterButtons.map((filter) => (
+            <button
+              key={filter.id}
+              type="button"
+              aria-pressed={reportFilter === filter.id}
+              className={reportFilter === filter.id ? 'active' : ''}
+              onClick={() => setReportFilter(filter.id)}
+            >
+              {filter.label}
+              <span>{filter.count}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="account-report-list" aria-live="polite">
+          {loadingReports && myAlerts.length === 0 ? (
+            <p className="account-empty-reports">Đang tải danh sách báo cáo của bạn...</p>
+          ) : filteredAlerts.length > 0 ? (
+            filteredAlerts.map((report) => {
+              const statusInfo = alertStatusMeta[report.status]
+              const road = roadTypeMeta[report.roadType] ?? roadTypeMeta.standard
+              return (
+                <article className="account-report-card" key={report.id}>
+                  <div className="account-report-heading">
+                    <span className={`detail-status-pill tone-${statusInfo.tone}`}>
+                      {statusInfo.label}
+                    </span>
+                    <time>{formatDateTimeVi(report.createdAt)}</time>
+                  </div>
+                  <h3>
+                    {report.title} · {report.depthCm}cm
+                  </h3>
+                  <p className="account-report-address">{report.address}</p>
+                  <div className="report-feedback">
+                    <span>
+                      Hạ tầng: <b>{road.shortLabel}</b>
+                    </span>
+                    <span>
+                      Điểm AI: <b>{report.aiCheck?.score ?? 0}/100</b>
+                    </span>
+                    {report.status === 'pending' && (
+                      <span>Đang chờ AI & Kiểm duyệt viên xác nhận</span>
+                    )}
+                    {report.moderationNote && (
+                      <span>
+                        Phản hồi duyệt: <b>{report.moderationNote}</b>
+                      </span>
+                    )}
+                  </div>
+                </article>
+              )
+            })
+          ) : (
+            <p className="account-empty-reports">
+              {myAlerts.length === 0
+                ? 'Bạn chưa gửi báo cáo điểm ngập nào.'
+                : 'Không có báo cáo nào thuộc trạng thái này.'}
+            </p>
+          )}
+        </div>
+
+        {myClearances.length > 0 && (
+          <>
+            <div className="section-title account-section-title">
+              <h2>Lịch sử báo đã hết ngập</h2>
+              <span>{myClearances.length} lần gửi</span>
+            </div>
+            <div className="account-report-list">
+              {myClearances.map((item) => {
+                const target =
+                  typeof item.alertId === 'object' && item.alertId ? item.alertId : null
+                return (
+                  <article className="account-report-card" key={item.id}>
+                    <div className="account-report-heading">
+                      <span
+                        className={`detail-status-pill tone-${
+                          item.status === 'approved'
+                            ? 'active'
+                            : item.status === 'rejected'
+                              ? 'rejected'
+                              : 'pending'
+                        }`}
+                      >
+                        {item.status === 'approved'
+                          ? 'Đã xác nhận rút nước'
+                          : item.status === 'rejected'
+                            ? 'Từ chối'
+                            : 'Chờ xác nhận'}
+                      </span>
+                      <time>{formatDateTimeVi(item.createdAt)}</time>
+                    </div>
+                    <h3>{target ? target.address : 'Điểm ngập cộng đồng'}</h3>
+                    {item.note && <p className="account-report-address">{item.note}</p>}
+                  </article>
+                )
+              })}
+            </div>
+          </>
+        )}
+
+        <form className="account-settings-form" onSubmit={handleSaveSettings}>
+          <h3 className="settings-title">Thiết lập tài khoản & khu vực theo dõi</h3>
+
+          <label className="auth-field">
+            <span>Tên hiển thị</span>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              minLength={2}
+              maxLength={80}
+              required
+            />
+          </label>
+
+          <div className="settings-districts-block">
+            <span className="settings-label">Quận / khu vực ưu tiên theo dõi ngập</span>
+            <div className="district-chip-grid" role="group" aria-label="Chọn khu vực theo dõi">
+              {HCMC_DISTRICTS.map((district) => {
+                const active = selectedDistricts.includes(district)
+                return (
+                  <button
+                    key={district}
+                    type="button"
+                    aria-pressed={active}
+                    className={`district-chip ${active ? 'active' : ''}`}
+                    onClick={() => toggleDistrict(district)}
+                  >
+                    {district}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="settings-password-grid">
+            <label className="auth-field">
+              <span>Mật khẩu hiện tại (nếu muốn đổi)</span>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+                placeholder="Để trống nếu không đổi"
+              />
+            </label>
+            <label className="auth-field">
+              <span>Mật khẩu mới</span>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                autoComplete="new-password"
+                placeholder="Ít nhất 8 ký tự"
+              />
+            </label>
+          </div>
+
+          {settingsError && <p className="auth-message error" role="alert">{settingsError}</p>}
+          {settingsNotice && <p className="auth-message success" role="status">{settingsNotice}</p>}
+
+          <button type="submit" className="primary-button" disabled={savingSettings}>
+            <Icon name="check" size={18} />
+            {savingSettings ? 'Đang lưu thay đổi...' : 'Lưu thiết lập'}
+          </button>
+        </form>
       </div>
     </section>
   )

@@ -1,65 +1,40 @@
+export type UserRole = 'user' | 'moderator'
+
 export type ContributorStatus = 'verified' | 'unverified' | 'under-review'
 
-export type CommunityReportFeedback = {
-  correctVotes: number
-  incorrectVotes: number
-  helpfulVotes: number
-}
-
-export type AccountReport = {
-  id: string
-  title: string
-  address: string
-  reportedAt: string
-  feedback: CommunityReportFeedback
-}
-
 export type AccountProfile = {
+  id: string
+  _id?: string
   displayName: string
-  email?: string
   initials: string
-  memberSince: string
+  email: string
+  role: UserRole
   contributorStatus: ContributorStatus
-  reports: AccountReport[]
+  alertDistricts: string[]
+  createdAt: string
 }
 
-export type ReportCommunityStatus = 'confirmed' | 'disputed' | 'pending'
+export const HCMC_DISTRICTS = [
+  'Bình Thạnh',
+  'Quận 1',
+  'Quận 3',
+  'Quận 4',
+  'Quận 7',
+  'TP. Thủ Đức',
+  'Phú Nhuận',
+  'Gò Vấp',
+  'Tân Bình',
+  'Quận 10',
+  'Bình Tân',
+  'Nhà Bè',
+] as const
 
-export function getReportCommunityStatus(feedback: CommunityReportFeedback): ReportCommunityStatus {
-  const evaluations = feedback.correctVotes + feedback.incorrectVotes
-  if (evaluations < 5) return 'pending'
-  if (feedback.correctVotes > feedback.incorrectVotes) return 'confirmed'
-  if (feedback.incorrectVotes > feedback.correctVotes) return 'disputed'
-  return 'pending'
-}
-
-export const demoAccount: AccountProfile = {
-  displayName: 'Nguyễn An',
-  email: 'nguyen.an@demo.local',
-  initials: 'NA',
-  memberSince: 'Tham gia tháng 8, 2025',
-  contributorStatus: 'verified',
-  reports: [
-    {
-      id: 'report-1',
-      title: 'Ngập sâu, không thể lưu thông',
-      address: 'Đường Nguyễn Hữu Cảnh, Bình Thạnh',
-      reportedAt: '12/11/2025',
-      feedback: { correctVotes: 14, incorrectVotes: 2, helpfulVotes: 11 },
-    },
-    {
-      id: 'report-2',
-      title: 'Nước dâng nhanh sau mưa lớn',
-      address: 'Ung Văn Khiêm, Bình Thạnh',
-      reportedAt: '09/11/2025',
-      feedback: { correctVotes: 3, incorrectVotes: 1, helpfulVotes: 2 },
-    },
-    {
-      id: 'report-3',
-      title: 'Đường đã rút nước',
-      address: 'Xô Viết Nghệ Tĩnh, Bình Thạnh',
-      reportedAt: '04/11/2025',
-      feedback: { correctVotes: 2, incorrectVotes: 7, helpfulVotes: 0 },
-    },
-  ],
+export function formatMemberSince(createdAt: string | undefined): string {
+  if (!createdAt) return 'Thành viên cộng đồng'
+  const parsed = new Date(createdAt)
+  if (Number.isNaN(parsed.getTime())) return 'Thành viên cộng đồng'
+  return `Tham gia ${new Intl.DateTimeFormat('vi-VN', {
+    month: 'long',
+    year: 'numeric',
+  }).format(parsed)}`
 }

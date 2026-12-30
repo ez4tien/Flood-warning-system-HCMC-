@@ -1,0 +1,467 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { CircleMarker, Polyline } from 'react-leaflet'
+import Icon from '../../components/Icon'
+import { alertsApi, routesApi } from '../../services/api'
+import type { AccountProfile } from '../account/account-data'
+import OpenStreetMapView from '../map/OpenStreetMapView'
+import {
+  computeSeverityFromDepth,
+  formatDateTimeVi,
+  getDepthImpactLabel,
+  roadTypeMeta,
+  severityMeta,
+} from './alert-data'
+import type { Coordinate, RoadType } from './alert-data'
+
+export type GpsSnapshot = {
+  lat?: number
+  lng?: number
+  label: string
+  loading: boolean
+}
+
+type ReportModalProps = {
+  open: boolean
+  account: AccountProfile | null
+  gps: GpsSnapshot
+  onRefreshGps: () => void
+  onClose: () => void
+  onRequireAuth: () => void
+  onSubmitted: (message: string) => Promise<void> | void
+}
+
+const DEPTH_MILESTONES = [
+  { cm: 12, text: '<15cm: Ngập mắt cá' },
+  { cm: 28, text: '20–35cm: Nửa bánh / ống pô' },
+  { cm: 48, text: '>=40cm: Ngập yên / chết máy' },
+]
+
+export default function ReportModal({
+  open,
+  account,
+  gps,
+  onRefreshGps,
+  onClose,
+  onRequireAuth,
+  onSubmitted,
+}: ReportModalProps) {
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null)
+  const [startLocation, setStartLocation] = useState('Cầu vượt Nguyễn Hữu Cảnh')
+  const [endLocation, setEndLocation] = useState('Hẻm Vạn Khoa')
+  const [segmentPath, setSegmentPath] = useState<Coordinate[]>([])
+  const [segmentLoading, setSegmentLoading] = useState(false)
+  const [segmentError, setSegmentError] = useState('')
+  const [roadType, setRoadType] = useState<RoadType>('standard')
+  const [depthCm, setDepthCm] = useState<number>(30)
+  const [note, setNote] = useState('')
+  const [reportedAtLocal, setReportedAtLocal] = useState(() => new Date().toISOString())
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  useEffect(() => {
+    if (open) {
+      setReportedAtLocal(new Date().toISOString())
+      setSubmitError('')
+    }
+  }, [open])
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview)
+    }
+  }, [photoPreview])
+
+  if (!open) return null
+
+  const severity = computeSeverityFromDepth(depthCm)
+  const sevMeta = severityMeta[severity]
+
+  const resolveSegmentPath = async (): Promise<Coordinate[] | null> => {
+    if (!startLocation.trim() || !endLocation.trim()) {
+      setSegmentError('Vui lòng nhập đầy đủ mốc đầu và mốc cuối đoạn đường bị ngập.')
+      return null
+    }
+
+    setSegmentLoading(true)
+    setSegmentError('')
+    try {
+      const plan = await routesApi.plan({
+        originQuery: startLocation.trim(),
+        destinationQuery: endLocation.trim(),
+      })
+      const firstPath = plan.routes[0]?.path ?? []
+      if (firstPath.length < 2) {
+        setSegmentError('Không tìm được hình học đoạn đường giữa hai mốc này.')
+        return null
+      }
+      setSegmentPath(firstPath)
+      return firstPath
+    } catch (err) {
+      setSegmentError(err instanceof Error ? err.message : 'Không thể lấy đoạn đường từ máy chủ.')
+      return null
+    } finally {
+      setSegmentLoading(false)
+    }
+  }
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!account) {
+      onRequireAuth()
+      return
+    }
+
+    setSubmitError('')
+    let finalPath = segmentPath
+    if (finalPath.length < 2) {
+      const fetched = await resolveSegmentPath()
+      if (!fetched || fetched.length < 2) {
+        return
+      }
+      finalPath = fetched
+    }
+
+    const submissionTimestamp = new Date().toISOString()
+    setReportedAtLocal(submissionTimestamp)
+
+    const middlePoint = finalPath[Math.floor(finalPath.length / 2)]
+    const address = `${startLocation.trim()} → ${endLocation.trim()}`
+
+    setSubmitting(true)
+    try {
+      await alertsApi.create({
+        photo: photoFile,
+        startLocation: startLocation.trim(),
+        endLocation: endLocation.trim(),
+        address,
+        roadType,
+        depthCm,
+        note,
+        reportedAtLocal: submissionTimestamp,
+        lat: middlePoint.lat,
+        lng: middlePoint.lng,
+        path: finalPath,
+        gpsLocation: {
+          ...(gps.lat !== undefined ? { lat: gps.lat } : {}),
+          ...(gps.lng !== undefined ? { lng: gps.lng } : {}),
+          label: gps.label,
+        },
+      })
+
+      // Reset form after clean submission
+      setPhotoFile(null)
+      if (photoPreview) URL.revokeObjectURL(photoPreview)
+      setPhotoPreview(null)
+      setSegmentPath([])
+      setNote('')
+
+      await onSubmitted('Đã gửi lên hệ thống, đang chờ AI & Kiểm duyệt viên xác nhận')
+      onClose()
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Không thể gửi báo cáo lên hệ thống.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+      <section className="report-sheet">
+        <header>
+          <button type="button" onClick={onClose} aria-label="Đóng cửa sổ báo ngập">
+            <Icon name="back" />
+          </button>
+          <div>
+            <small>Đóng góp cộng đồng</small>
+            <h2 id="report-modal-title">Báo cáo điểm ngập</h2>
+          </div>
+          <span />
+        </header>
+
+        {!account ? (
+          <div className="report-auth-gate">
+            <span className="report-auth-icon">
+              <Icon name="shield" size={28} />
+            </span>
+            <h3>Đăng nhập để gửi báo cáo ngập</h3>
+            <p>
+              Hệ thống xác thực danh tính người gửi nhằm hạn chế tin giả và ghi nhận lịch sử đóng góp cộng đồng của bạn.
+            </p>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => {
+                onClose()
+                onRequireAuth()
+              }}
+            >
+              Đăng nhập / Tạo tài khoản
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit}>
+            <label className={`photo-upload ${photoPreview ? 'has-photo' : ''}`}>
+              {photoPreview ? (
+                <img src={photoPreview} alt="Ảnh hiện trường điểm ngập" />
+              ) : (
+                <>
+                  <span><Icon name="camera" size={28} /></span>
+                  <strong>Tải lên / chụp ảnh hiện trường</strong>
+                  <small>Ảnh tải trực tiếp lên Cloudinary giúp AI chấm điểm tin cậy cao hơn</small>
+                </>
+              )}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null
+                  setPhotoFile(file)
+                  if (photoPreview) URL.revokeObjectURL(photoPreview)
+                  setPhotoPreview(file ? URL.createObjectURL(file) : null)
+                }}
+              />
+            </label>
+            {photoFile && (
+              <div className="photo-file-bar">
+                <span>Đã chọn: {photoFile.name}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoFile(null)
+                    if (photoPreview) URL.revokeObjectURL(photoPreview)
+                    setPhotoPreview(null)
+                  }}
+                >
+                  Gỡ ảnh
+                </button>
+              </div>
+            )}
+
+            <div className="form-block">
+              <label>Thời gian & tọa độ GPS thiết bị</label>
+              <div className="telemetry-box">
+                <div className="telemetry-row">
+                  <Icon name="clock" size={18} />
+                  <div>
+                    <strong>{formatDateTimeVi(reportedAtLocal)}</strong>
+                    <small>Giờ thiết bị (ISO): {reportedAtLocal}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="location-field telemetry-gps-btn"
+                  onClick={onRefreshGps}
+                >
+                  <span><Icon name="location" size={19} /></span>
+                  <div>
+                    <strong>{gps.loading ? 'Đang lấy tọa độ GPS...' : gps.label}</strong>
+                    <small>
+                      {gps.lat !== undefined && gps.lng !== undefined
+                        ? `GPS thực: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} · Chạm để cập nhật`
+                        : 'Chạm để lấy tọa độ GPS thực từ trình duyệt'}
+                    </small>
+                  </div>
+                  <Icon name="refresh" size={17} />
+                </button>
+              </div>
+            </div>
+
+            <div className="form-block segment-form">
+              <div className="segment-form-heading">
+                <label>Đoạn đường bị ngập</label>
+                <span>Nhập mốc đầu & mốc cuối</span>
+              </div>
+              <div className="segment-endpoints">
+                <span className="segment-point start" aria-hidden="true" />
+                <label>
+                  <span>Mốc đầu đoạn ngập</span>
+                  <input
+                    value={startLocation}
+                    onChange={(event) => {
+                      setStartLocation(event.target.value)
+                      setSegmentPath([])
+                      setSegmentError('')
+                    }}
+                    placeholder="VD: Cầu vượt Nguyễn Hữu Cảnh"
+                    required
+                  />
+                </label>
+                <i aria-hidden="true" />
+                <span className="segment-point end" aria-hidden="true" />
+                <label>
+                  <span>Mốc cuối đoạn ngập</span>
+                  <input
+                    value={endLocation}
+                    onChange={(event) => {
+                      setEndLocation(event.target.value)
+                      setSegmentPath([])
+                      setSegmentError('')
+                    }}
+                    placeholder="VD: Hẻm Vạn Khoa, Bình Thạnh"
+                    required
+                  />
+                </label>
+              </div>
+
+              <button
+                className="segment-preview-button"
+                type="button"
+                onClick={() => void resolveSegmentPath()}
+                disabled={segmentLoading}
+              >
+                <Icon name="route" size={17} />
+                {segmentLoading
+                  ? 'Đang dựng đoạn đường...'
+                  : segmentPath.length > 1
+                    ? 'Cập nhật lại đoạn đường trên bản đồ'
+                    : 'Xem trước đoạn đường trên bản đồ'}
+              </button>
+
+              {segmentPath.length > 1 && (
+                <div className="segment-preview" aria-label="Bản đồ xem trước đoạn đường ngập">
+                  <OpenStreetMapView
+                    className="segment-preview-map"
+                    center={[
+                      segmentPath[Math.floor(segmentPath.length / 2)].lat,
+                      segmentPath[Math.floor(segmentPath.length / 2)].lng,
+                    ]}
+                    zoom={15}
+                    fitPoints={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                  >
+                    <Polyline
+                      positions={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                      pathOptions={{ color: '#ffffff', opacity: 0.95, weight: 12 }}
+                      interactive={false}
+                    />
+                    <Polyline
+                      positions={segmentPath.map(({ lat, lng }) => [lat, lng] as [number, number])}
+                      pathOptions={{ color: sevMeta.color, opacity: 1, weight: 8 }}
+                      interactive={false}
+                    />
+                    <CircleMarker
+                      center={[segmentPath[0].lat, segmentPath[0].lng]}
+                      radius={6}
+                      pathOptions={{ color: '#fff', fillColor: '#147b59', fillOpacity: 1, weight: 2 }}
+                    />
+                    <CircleMarker
+                      center={[
+                        segmentPath[segmentPath.length - 1].lat,
+                        segmentPath[segmentPath.length - 1].lng,
+                      ]}
+                      radius={6}
+                      pathOptions={{ color: '#fff', fillColor: '#d93025', fillOpacity: 1, weight: 2 }}
+                    />
+                  </OpenStreetMapView>
+                  <span className="segment-preview-label">
+                    Đã khớp {segmentPath.length} tọa độ mặt đường
+                  </span>
+                </div>
+              )}
+
+              {segmentError && <p className="segment-error" role="alert">{segmentError}</p>}
+            </div>
+
+            <div className="form-block">
+              <label>Phân cấp hạ tầng thoát nước</label>
+              <div className="road-type-list" role="radiogroup" aria-label="Phân cấp hạ tầng đường">
+                {(['major', 'standard', 'alley'] as RoadType[]).map((type) => {
+                  const meta = roadTypeMeta[type]
+                  const active = roadType === type
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`road-type-option ${active ? 'active' : ''}`}
+                      onClick={() => setRoadType(type)}
+                    >
+                      <div>
+                        <strong>{meta.label}</strong>
+                        <small>{meta.description}</small>
+                      </div>
+                      <span className="road-ttl-tag">{meta.defaultTtlMinutes} phút</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="form-block">
+              <div className="depth-slider-header">
+                <label htmlFor="depth-range-input">Mực ngập ước tính</label>
+                <span
+                  className="depth-live-pill"
+                  style={{ color: sevMeta.color, background: sevMeta.bg }}
+                >
+                  {depthCm} cm · {sevMeta.label}
+                </span>
+              </div>
+
+              <div className="depth-slider-box">
+                <input
+                  id="depth-range-input"
+                  type="range"
+                  min={5}
+                  max={80}
+                  step={1}
+                  value={depthCm}
+                  onChange={(event) => setDepthCm(Number(event.target.value))}
+                  style={{ accentColor: sevMeta.color }}
+                />
+                <div className="depth-scale-labels">
+                  <span>5cm</span>
+                  <span>20cm</span>
+                  <span>40cm</span>
+                  <span>60cm</span>
+                  <span>80cm</span>
+                </div>
+                <p className="depth-impact-text" style={{ color: sevMeta.color }}>
+                  {getDepthImpactLabel(depthCm)}
+                </p>
+                <div className="depth-presets">
+                  {DEPTH_MILESTONES.map((preset) => (
+                    <button
+                      key={preset.cm}
+                      type="button"
+                      className={Math.abs(depthCm - preset.cm) <= 4 ? 'active' : ''}
+                      onClick={() => setDepthCm(preset.cm)}
+                    >
+                      {preset.text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="form-block">
+              <label>
+                Ghi chú hiện trường <span>Không bắt buộc</span>
+              </label>
+              <textarea
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="Ví dụ: Nước chảy xiết bên làn xe máy, nên đi sát làn giữa hoặc quay đầu..."
+              />
+            </div>
+
+            {submitError && <p className="segment-error" role="alert">{submitError}</p>}
+
+            <button className="submit-report" type="submit" disabled={submitting}>
+              <Icon name="check" size={19} />
+              {submitting ? 'Đang tải ảnh & gửi báo cáo...' : 'Gửi báo cáo ngập'}
+            </button>
+
+            <p className="report-note">
+              <Icon name="shield" size={15} />
+              Báo cáo mới sẽ được AI chấm điểm tin cậy và Kiểm duyệt viên xác nhận trước khi hiển thị công khai.
+            </p>
+          </form>
+        )}
+      </section>
+    </div>
+  )
+}

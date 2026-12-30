@@ -1,102 +1,207 @@
 export type Severity = 'critical' | 'warning' | 'watch'
 
-export type FloodAlert = {
-  id: number
-  title: string
-  address: string
-  severity: Severity
-  depth: number
-  updated: string
+export type RoadType = 'major' | 'standard' | 'alley'
+
+export type AlertStatus = 'pending' | 'active' | 'resolved' | 'expired' | 'rejected'
+
+export type ClearanceStatus = 'pending' | 'approved' | 'rejected'
+
+export type Coordinate = {
   lat: number
   lng: number
-  path: { lat: number; lng: number }[]
 }
 
-export const alerts: FloodAlert[] = [
-  {
-    id: 1,
-    title: 'Ngập sâu, không thể lưu thông',
-    address: 'Đường Nguyễn Hữu Cảnh, Bình Thạnh',
-    severity: 'critical',
-    depth: 48,
-    updated: '2 phút trước',
-    lat: 10.790836,
-    lng: 106.718254,
-    path: [
-      { lat: 10.788788, lng: 106.718103 },
-      { lat: 10.78886, lng: 106.718404 },
-      { lat: 10.789062, lng: 106.718286 },
-      { lat: 10.789237, lng: 106.718184 },
-      { lat: 10.789275, lng: 106.718162 },
-      { lat: 10.789483, lng: 106.718041 },
-      { lat: 10.789614, lng: 106.717963 },
-      { lat: 10.789995, lng: 106.717738 },
-      { lat: 10.790062, lng: 106.717804 },
-      { lat: 10.790167, lng: 106.717896 },
-      { lat: 10.790259, lng: 106.71796 },
-      { lat: 10.790408, lng: 106.718059 },
-      { lat: 10.790636, lng: 106.718179 },
-      { lat: 10.790836, lng: 106.718254 },
-      { lat: 10.791026, lng: 106.718306 },
-      { lat: 10.7912, lng: 106.718325 },
-      { lat: 10.791269, lng: 106.718328 },
-      { lat: 10.791431, lng: 106.718343 },
-      { lat: 10.791564, lng: 106.718346 },
-      { lat: 10.791973, lng: 106.718356 },
-      { lat: 10.792784, lng: 106.718379 },
-    ],
-  },
-  {
-    id: 2,
-    title: 'Nước đang dâng nhanh',
-    address: 'Ung Văn Khiêm, Bình Thạnh',
-    severity: 'warning',
-    depth: 31,
-    updated: '5 phút trước',
-    lat: 10.806293,
-    lng: 106.716054,
-    path: [
-      { lat: 10.803295, lng: 106.71583 },
-      { lat: 10.804326, lng: 106.715886 },
-      { lat: 10.80539, lng: 106.715938 },
-      { lat: 10.805849, lng: 106.715969 },
-      { lat: 10.806293, lng: 106.716054 },
-      { lat: 10.806807, lng: 106.716159 },
-      { lat: 10.807628, lng: 106.716367 },
-      { lat: 10.808246, lng: 106.71655 },
-    ],
-  },
-  {
-    id: 3,
-    title: 'Ngập nhẹ, di chuyển chậm',
-    address: 'Xô Viết Nghệ Tĩnh, Bình Thạnh',
-    severity: 'watch',
-    depth: 16,
-    updated: '8 phút trước',
-    lat: 10.798618,
-    lng: 106.711091,
-    path: [
-      { lat: 10.796003, lng: 106.71024 },
-      { lat: 10.796315, lng: 106.710368 },
-      { lat: 10.796643, lng: 106.710495 },
-      { lat: 10.796981, lng: 106.710628 },
-      { lat: 10.797381, lng: 106.710784 },
-      { lat: 10.797790, lng: 106.710899 },
-      { lat: 10.798323, lng: 106.71104 },
-      { lat: 10.798618, lng: 106.711091 },
-      { lat: 10.798807, lng: 106.711109 },
-      { lat: 10.799392, lng: 106.711163 },
-      { lat: 10.799871, lng: 106.71122 },
-      { lat: 10.800109, lng: 106.711241 },
-      { lat: 10.800442, lng: 106.711285 },
-      { lat: 10.80076, lng: 106.711316 },
-      { lat: 10.80081, lng: 106.71132 },
-    ],
-  },
-]
+export type GpsLocation = {
+  lat?: number
+  lng?: number
+  label: string
+}
 
-export const severityMeta: Record<Severity, { label: string; color: string }> = {
-  critical: { label: 'Nguy hiểm', color: '#e3382f' },
-  warning: { label: 'Cảnh báo', color: '#f18b2b' },
-  watch: { label: 'Theo dõi', color: '#f3bd35' },
+export type AlertAiCheck = {
+  score: number
+  flags: string[]
+  summary: string
+  checkedAt: string | null
+}
+
+export type AlertAuthor = {
+  _id?: string
+  id?: string
+  displayName: string
+  email?: string
+  contributorStatus?: 'verified' | 'unverified' | 'under-review'
+}
+
+export type FloodAlert = {
+  id: string
+  _id?: string
+  userId: string | AlertAuthor
+  title: string
+  startLocation: string
+  endLocation: string
+  address: string
+  roadType: RoadType
+  depthCm: number
+  severity: Severity
+  note: string
+  photoUrl: string | null
+  photoPublicId?: string | null
+  gpsLocation: GpsLocation | null
+  reportedAtLocal: string
+  lat: number
+  lng: number
+  path: Coordinate[]
+  status: AlertStatus
+  aiCheck: AlertAiCheck
+  ttlMinutes: number
+  approvedAt: string | null
+  expiresAt: string | null
+  resolvedAt: string | null
+  moderatedBy: string | null
+  moderationNote: string
+  createdAt: string
+}
+
+export type ClearanceAiCheck = {
+  score: number
+  suspicious: boolean
+  reason: string
+}
+
+export type ClearanceReport = {
+  id: string
+  _id?: string
+  alertId: string | FloodAlert
+  userId: string | AlertAuthor
+  note: string
+  photoUrl: string | null
+  photoPublicId?: string | null
+  reportedAtLocal: string
+  status: ClearanceStatus
+  aiCheck: ClearanceAiCheck
+  moderatedBy: string | null
+  moderationNote: string
+  createdAt: string
+}
+
+export const severityMeta: Record<Severity, { label: string; color: string; bg: string }> = {
+  critical: { label: 'Nguy hiểm', color: '#d93025', bg: '#fdeceb' },
+  warning: { label: 'Cảnh báo', color: '#e07a16', bg: '#fef3d6' },
+  watch: { label: 'Theo dõi', color: '#c49000', bg: '#fef8e1' },
+}
+
+export const roadTypeMeta: Record<
+  RoadType,
+  { label: string; shortLabel: string; defaultTtlMinutes: number; description: string }
+> = {
+  major: {
+    label: 'Trục đường chính / Quốc lộ',
+    shortLabel: 'Trục chính',
+    defaultTtlMinutes: 45,
+    description: 'Cống lớn thoát nước nhanh · hiệu lực mặc định ~45 phút',
+  },
+  standard: {
+    label: 'Đường phố tiêu chuẩn',
+    shortLabel: 'Đường phố',
+    defaultTtlMinutes: 75,
+    description: 'Thoát nước trung bình · hiệu lực mặc định ~75 phút',
+  },
+  alley: {
+    label: 'Hẻm / Khu dân cư trũng',
+    shortLabel: 'Hẻm dân cư',
+    defaultTtlMinutes: 120,
+    description: 'Thoát nước chậm khi triều cường · hiệu lực mặc định ~120 phút',
+  },
+}
+
+export const alertStatusMeta: Record<
+  AlertStatus,
+  { label: string; tone: 'pending' | 'active' | 'history' | 'rejected' }
+> = {
+  pending: { label: 'Chờ duyệt', tone: 'pending' },
+  active: { label: 'Đang ngập', tone: 'active' },
+  resolved: { label: 'Đã hết ngập', tone: 'history' },
+  expired: { label: 'Hết hiệu lực', tone: 'history' },
+  rejected: { label: 'Từ chối', tone: 'rejected' },
+}
+
+export function computeSeverityFromDepth(depthCm: number): Severity {
+  if (depthCm >= 40) return 'critical'
+  if (depthCm >= 20) return 'warning'
+  return 'watch'
+}
+
+export function getDepthImpactLabel(depthCm: number): string {
+  if (depthCm < 15) {
+    return 'Ngập mắt cá chân · Xe máy qua lại chậm'
+  }
+  if (depthCm < 20) {
+    return 'Ngập bàn chân / mép vành xe · Cần giữ đều ga'
+  }
+  if (depthCm <= 35) {
+    return 'Ngập nửa bánh / ống pô · Xe tay ga dễ hụt hơi'
+  }
+  if (depthCm < 40) {
+    return 'Ngập sát lốc máy · Hạn chế tối đa đi vào'
+  }
+  return 'Ngập yên / lốc máy · Nguy cơ chết máy rất cao'
+}
+
+export function formatRelativeTime(isoDate: string | null | undefined): string {
+  if (!isoDate) return 'Vừa cập nhật'
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return 'Vừa cập nhật'
+
+  const diffSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
+  if (diffSeconds < 60) return 'Vừa xong'
+  const diffMinutes = Math.floor(diffSeconds / 60)
+  if (diffMinutes < 60) return `${diffMinutes} phút trước`
+  const diffHours = Math.floor(diffMinutes / 60)
+  if (diffHours < 24) return `${diffHours} giờ trước`
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+export function formatDateTimeVi(isoDate: string | null | undefined): string {
+  if (!isoDate) return '—'
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return isoDate
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date)
+}
+
+export function formatRemainingCountdown(expiresAt: string | null | undefined, nowMs = Date.now()): {
+  expired: boolean
+  text: string
+} {
+  if (!expiresAt) return { expired: false, text: 'Chưa đặt thời hạn' }
+  const targetMs = new Date(expiresAt).getTime()
+  if (Number.isNaN(targetMs)) return { expired: false, text: 'Không xác định' }
+
+  const remainingSeconds = Math.floor((targetMs - nowMs) / 1000)
+  if (remainingSeconds <= 0) {
+    return { expired: true, text: 'Đã hết thời hạn hiệu lực' }
+  }
+
+  const hours = Math.floor(remainingSeconds / 3600)
+  const minutes = Math.floor((remainingSeconds % 3600) / 60)
+  const seconds = remainingSeconds % 60
+
+  if (hours > 0) {
+    return { expired: false, text: `Còn ${hours} giờ ${minutes} phút` }
+  }
+  if (minutes > 0) {
+    return { expired: false, text: `Còn ${minutes} phút ${seconds.toString().padStart(2, '0')} giây` }
+  }
+  return { expired: false, text: `Còn ${seconds} giây` }
 }

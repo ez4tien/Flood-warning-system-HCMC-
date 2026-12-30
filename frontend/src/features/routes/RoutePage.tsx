@@ -1,40 +1,55 @@
 import { useMemo, useState } from 'react'
-import { Circle, CircleMarker, Polyline } from 'react-leaflet'
+import type { FormEvent } from 'react'
+import { Circle, CircleMarker, Polyline, Tooltip } from 'react-leaflet'
+import Icon from '../../components/Icon'
 import { severityMeta } from '../alerts/alert-data'
-import type { FloodAlert } from '../alerts/alert-data'
+import type { Coordinate, FloodAlert } from '../alerts/alert-data'
 import OpenStreetMapView from '../map/OpenStreetMapView'
+import { planBackendRoutes } from './route-api'
 import {
   assessRoute,
   chooseRecommendedRoute,
-  demoTrips,
   getNearbyAlerts,
+  QUICK_ROUTE_PRESETS,
 } from './route-planner'
-import type { DemoTrip, RouteOption } from './route-planner'
-import { fetchOsrmRoutes, geocodePlace } from './route-api'
+import type { QuickRoutePreset, RouteOption } from './route-planner'
+
+type RoutePageProps = {
+  activeAlerts: FloodAlert[]
+  userLocation?: Coordinate | null
+}
 
 function RouteMap({
-  trip,
   options,
   selectedRoute,
+  activeAlerts,
   nearbyAlerts,
 }: {
-  trip: DemoTrip
   options: RouteOption[]
   selectedRoute: RouteOption
+  activeAlerts: FloodAlert[]
   nearbyAlerts: FloodAlert[]
 }) {
   const fitPoints = useMemo(
     () => [
-      ...options.flatMap((option) => option.path.map(({ lat, lng }) => [lat, lng] as [number, number])),
-      ...nearbyAlerts.flatMap((alert) => alert.path.map(({ lat, lng }) => [lat, lng] as [number, number])),
+      ...options.flatMap((option) =>
+        option.path.map(({ lat, lng }) => [lat, lng] as [number, number]),
+      ),
+      ...nearbyAlerts.flatMap((alert) =>
+        alert.path.map(({ lat, lng }) => [lat, lng] as [number, number]),
+      ),
     ],
     [nearbyAlerts, options],
   )
-  const start = options[0].path[0]
-  const end = options[0].path[options[0].path.length - 1]
+
+  const start = selectedRoute.path[0] ?? options[0].path[0]
+  const end =
+    selectedRoute.path[selectedRoute.path.length - 1]
+    ?? options[0].path[options[0].path.length - 1]
+  const selectedAssessment = assessRoute(selectedRoute, activeAlerts)
 
   return (
-    <div className="route-map" aria-label="Bản đồ OpenStreetMap minh họa các tuyến đường và điểm ngập">
+    <div className="route-map" aria-label="Bản đồ đối chiếu lộ trình và các điểm ngập đang hoạt động">
       <OpenStreetMapView
         className="route-map-leaflet"
         center={[start.lat, start.lng]}
@@ -47,18 +62,20 @@ function RouteMap({
             positions={alert.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
             pathOptions={{
               color: severityMeta[alert.severity].color,
-              opacity: 0.9,
-              weight: 8,
+              opacity: 0.92,
+              weight: 9,
             }}
           />
         ))}
-        {options.filter((option) => option.id !== selectedRoute.id).map((option) => (
-          <Polyline
-            key={`alternative-${option.id}`}
-            positions={option.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
-            pathOptions={{ color: '#66766e', dashArray: '6 8', opacity: 0.8, weight: 4 }}
-          />
-        ))}
+        {options
+          .filter((option) => option.id !== selectedRoute.id)
+          .map((option) => (
+            <Polyline
+              key={`alternative-${option.id}`}
+              positions={option.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
+              pathOptions={{ color: '#64756d', dashArray: '6 8', opacity: 0.85, weight: 4 }}
+            />
+          ))}
         <Polyline
           positions={selectedRoute.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
           pathOptions={{ color: '#ffffff', opacity: 0.95, weight: 12 }}
@@ -67,7 +84,7 @@ function RouteMap({
         <Polyline
           positions={selectedRoute.path.map(({ lat, lng }) => [lat, lng] as [number, number])}
           pathOptions={{
-            color: assessRoute(selectedRoute).critical.length ? '#e3382f' : '#147b59',
+            color: selectedAssessment.critical.length > 0 ? '#d93025' : '#147b59',
             opacity: 1,
             weight: 7,
           }}
@@ -80,47 +97,75 @@ function RouteMap({
             pathOptions={{
               color: severityMeta[alert.severity].color,
               fillColor: severityMeta[alert.severity].color,
-              fillOpacity: 0.12,
+              fillOpacity: 0.14,
               opacity: 0.35,
               weight: 1,
             }}
             interactive={false}
-          />
+          >
+            <Tooltip direction="top" className="flood-depth-tooltip">
+              {alert.address} ({alert.depthCm}cm)
+            </Tooltip>
+          </Circle>
         ))}
-        <CircleMarker center={[start.lat, start.lng]} radius={7} pathOptions={{ color: '#fff', fillColor: '#147b59', fillOpacity: 1, weight: 3 }} />
-        <CircleMarker center={[end.lat, end.lng]} radius={7} pathOptions={{ color: '#fff', fillColor: '#273d33', fillOpacity: 1, weight: 3 }} />
+        <CircleMarker
+          center={[start.lat, start.lng]}
+          radius={7}
+          pathOptions={{ color: '#fff', fillColor: '#147b59', fillOpacity: 1, weight: 3 }}
+        />
+        <CircleMarker
+          center={[end.lat, end.lng]}
+          radius={7}
+          pathOptions={{ color: '#fff', fillColor: '#12211b', fillOpacity: 1, weight: 3 }}
+        />
       </OpenStreetMapView>
-      <div className="route-map-caption">© OpenStreetMap contributors</div>
+      <div className="route-map-caption">
+        © OpenStreetMap contributors · Đối chiếu {activeAlerts.length} điểm ngập đang hoạt động
+      </div>
     </div>
   )
 }
 
-function RouteFeedback({ route }: { route: RouteOption }) {
-  const assessment = assessRoute(route)
+function RouteFeedback({
+  route,
+  activeAlerts,
+}: {
+  route: RouteOption
+  activeAlerts: FloodAlert[]
+}) {
+  const assessment = assessRoute(route, activeAlerts)
   if (assessment.critical.length > 0) {
-    return <span className="route-risk blocked">Giao với {assessment.critical.length} điểm ngập nguy hiểm</span>
+    return (
+      <span className="route-risk blocked">
+        Cắt qua {assessment.critical.length} điểm ngập sâu nguy hiểm
+      </span>
+    )
   }
   if (assessment.warnings.length > 0 || assessment.watch.length > 0) {
     const count = assessment.warnings.length + assessment.watch.length
-    return <span className="route-risk caution">Có {count} điểm cần thận trọng</span>
+    return <span className="route-risk caution">Gần {count} điểm ngập cần thận trọng</span>
   }
-  return <span className="route-risk clear">Không giao với điểm ngập</span>
+  return <span className="route-risk clear">Không giao với điểm ngập nào</span>
 }
 
 function RouteOptionButton({
   route,
+  activeAlerts,
   recommended,
   selected,
   onSelect,
 }: {
   route: RouteOption
+  activeAlerts: FloodAlert[]
   recommended: boolean
   selected: boolean
   onSelect: () => void
 }) {
-  const assessment = assessRoute(route)
-  const hasFloodRisk = assessment.critical.length + assessment.warnings.length + assessment.watch.length > 0
-  const riskClass = assessment.critical.length > 0 ? 'blocked' : hasFloodRisk ? 'has-risk' : ''
+  const assessment = assessRoute(route, activeAlerts)
+  const hasFloodRisk =
+    assessment.critical.length + assessment.warnings.length + assessment.watch.length > 0
+  const riskClass =
+    assessment.critical.length > 0 ? 'blocked' : hasFloodRisk ? 'has-risk' : ''
 
   return (
     <button
@@ -131,167 +176,333 @@ function RouteOptionButton({
     >
       <span className={`route-option-indicator ${selected ? 'checked' : ''}`} />
       <span className="route-option-copy">
-        <strong>{route.name}{recommended && <small>Đề xuất</small>}</strong>
+        <strong>
+          {route.name}
+          {recommended && <small>Ưu tiên né ngập</small>}
+        </strong>
         <span>
-          {route.distanceKm.toFixed(1)} km · {route.durationMinutes + assessment.addedMinutes} phút ước tính
+          {route.distanceKm.toFixed(1)} km ·{' '}
+          {route.durationMinutes + assessment.addedMinutes} phút ước tính
         </span>
       </span>
       <span className={`route-option-risk ${riskClass}`}>
-        {assessment.critical.length > 0 ? 'Ngập' : hasFloodRisk ? 'Chú ý' : 'Thoáng'}
+        {assessment.critical.length > 0
+          ? 'Ngập sâu'
+          : hasFloodRisk
+            ? 'Thận trọng'
+            : 'An toàn'}
       </span>
     </button>
   )
 }
 
-export default function RoutePage() {
-  const [tripId, setTripId] = useState(demoTrips[0].id)
-  const [routeRequested, setRouteRequested] = useState(false)
+export default function RoutePage({ activeAlerts, userLocation }: RoutePageProps) {
+  const [originQuery, setOriginQuery] = useState(QUICK_ROUTE_PRESETS[0].origin)
+  const [destinationQuery, setDestinationQuery] = useState(QUICK_ROUTE_PRESETS[0].destination)
+  const [useGpsOrigin, setUseGpsOrigin] = useState(false)
+  const [routeOptions, setRouteOptions] = useState<RouteOption[]>([])
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null)
-  const [liveRoutes, setLiveRoutes] = useState<RouteOption[] | null>(null)
+  const [resolvedLabels, setResolvedLabels] = useState<{ origin: string; destination: string } | null>(
+    null,
+  )
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null)
   const [isRouting, setIsRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
-  const [originLabel, setOriginLabel] = useState(demoTrips[0].origin.label)
-  const [destinationLabel, setDestinationLabel] = useState(demoTrips[0].destination.label)
 
-  const trip = demoTrips.find((item) => item.id === tripId) ?? demoTrips[0]
-  const routeOptions = liveRoutes ?? trip.options
-  const recommendedRoute = useMemo(() => chooseRecommendedRoute(routeOptions), [routeOptions])
-  const selectedRoute = routeOptions.find((route) => route.id === selectedRouteId) ?? recommendedRoute
-  const nearbyAlerts = useMemo(
-    () => getNearbyAlerts(routeOptions.map((option) => option.path)),
-    [routeOptions],
+  const recommendedRoute = useMemo(
+    () =>
+      routeOptions.length > 0
+        ? chooseRecommendedRoute(routeOptions, activeAlerts)
+        : null,
+    [activeAlerts, routeOptions],
   )
-  const assessment = assessRoute(selectedRoute)
-  const hasClearRoute = routeOptions.some((option) => {
-    const result = assessRoute(option)
-    return result.critical.length === 0 && result.warnings.length === 0
-  })
 
-  const chooseTrip = (id: string) => {
-    setTripId(id)
-    const nextTrip = demoTrips.find((item) => item.id === id) ?? demoTrips[0]
-    setOriginLabel(nextTrip.origin.label)
-    setDestinationLabel(nextTrip.destination.label)
-    setSelectedRouteId(null)
-    setRouteRequested(false)
-    setLiveRoutes(null)
-    setRoutingError('')
-  }
+  const selectedRoute = useMemo(
+    () =>
+      routeOptions.find((route) => route.id === selectedRouteId)
+      ?? recommendedRoute,
+    [recommendedRoute, routeOptions, selectedRouteId],
+  )
 
-  const requestRoute = async () => {
+  const nearbyAlerts = useMemo(
+    () =>
+      routeOptions.length > 0
+        ? getNearbyAlerts(
+            routeOptions.map((option) => option.path),
+            activeAlerts,
+          )
+        : [],
+    [activeAlerts, routeOptions],
+  )
+
+  const executePlan = async (params: {
+    originText: string
+    destinationText: string
+    gpsOrigin?: boolean
+  }) => {
+    const cleanOrigin = params.originText.trim()
+    const cleanDest = params.destinationText.trim()
+    if ((!params.gpsOrigin && !cleanOrigin) || !cleanDest) {
+      setRoutingError('Vui lòng nhập đầy đủ điểm xuất phát và điểm đến.')
+      return
+    }
+
     setIsRouting(true)
     setRoutingError('')
+    setFallbackNotice(null)
     setSelectedRouteId(null)
 
     try {
-      const presetTrip = demoTrips.find((item) => item.id === tripId)
-      const origin = originLabel === presetTrip?.origin.label
-        ? { label: presetTrip.origin.label, coordinate: presetTrip.origin.coordinate }
-        : await geocodePlace(originLabel)
-      const destination = destinationLabel === presetTrip?.destination.label
-        ? { label: presetTrip.destination.label, coordinate: presetTrip.destination.coordinate }
-        : await geocodePlace(destinationLabel)
-      const routes = await fetchOsrmRoutes(origin.coordinate, destination.coordinate)
-      setLiveRoutes(routes)
-      setRouteRequested(true)
-    } catch (error) {
-      setLiveRoutes(null)
-      setRouteRequested(true)
-      setRoutingError(error instanceof Error ? error.message : 'Không thể tính tuyến đường.')
+      const response = await planBackendRoutes({
+        ...(params.gpsOrigin && userLocation
+          ? {
+              origin: {
+                label: 'Vị trí GPS hiện tại',
+                coordinate: userLocation,
+              },
+            }
+          : { originQuery: cleanOrigin }),
+        destinationQuery: cleanDest,
+      })
+
+      const nextRoutes: RouteOption[] = response.routes.map((item) => ({
+        id: item.id,
+        name: item.name,
+        distanceKm: item.distanceKm,
+        durationMinutes: item.durationMinutes,
+        path: item.path,
+      }))
+
+      setRouteOptions(nextRoutes)
+      setResolvedLabels({
+        origin: response.origin.label,
+        destination: response.destination.label,
+      })
+      if (response.fallback && response.fallbackReason) {
+        setFallbackNotice(response.fallbackReason)
+      }
+    } catch (err) {
+      setRoutingError(err instanceof Error ? err.message : 'Không thể tính toán lộ trình.')
     } finally {
       setIsRouting(false)
     }
   }
 
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    void executePlan({
+      originText: originQuery,
+      destinationText: destinationQuery,
+      gpsOrigin: useGpsOrigin,
+    })
+  }
+
+  const handleSelectPreset = (preset: QuickRoutePreset) => {
+    setUseGpsOrigin(false)
+    setOriginQuery(preset.origin)
+    setDestinationQuery(preset.destination)
+    void executePlan({
+      originText: preset.origin,
+      destinationText: preset.destination,
+      gpsOrigin: false,
+    })
+  }
+
+  const handleSwapEndpoints = () => {
+    setUseGpsOrigin(false)
+    setOriginQuery(destinationQuery)
+    setDestinationQuery(originQuery)
+    setRouteOptions([])
+    setSelectedRouteId(null)
+  }
+
+  const selectedAssessment = selectedRoute ? assessRoute(selectedRoute, activeAlerts) : null
+  const hasClearRoute = routeOptions.some((option) => {
+    const result = assessRoute(option, activeAlerts)
+    return result.critical.length === 0 && result.warnings.length === 0
+  })
+
   return (
     <section className="app-page route-page">
       <div className="page-container route-container">
-      <header className="page-header">
-        <div><p>Tìm tuyến ít rủi ro hơn</p><h1>Tìm đường an toàn</h1></div>
-      </header>
+        <header className="page-header">
+          <div>
+            <p>Né tự động {activeAlerts.length} điểm ngập đang hoạt động</p>
+            <h1>Tìm lộ trình an toàn</h1>
+          </div>
+        </header>
 
-      <div className="route-grid">
-        <div className="route-controls">
-          <div className="route-inputs">
-            <span className="route-dots"><i /><i /><i /></span>
-            <label>
-              <small>Điểm bắt đầu</small>
-              <input
-                value={originLabel}
-                onChange={(event) => {
-                  setOriginLabel(event.target.value)
-                  setLiveRoutes(null)
-                  setRouteRequested(false)
-                }}
-                aria-label="Điểm bắt đầu"
-              />
-            </label>
-            <label>
-              <small>Lộ trình gợi ý</small>
-              <select value={trip.id} onChange={(event) => chooseTrip(event.target.value)} aria-label="Chọn lộ trình gợi ý">
-                {demoTrips.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.origin.label} → {item.destination.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className="route-grid">
+          <div className="route-controls">
+            <form onSubmit={handleSubmit}>
+              <div className="route-inputs">
+                <span className="route-dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <label>
+                  <div className="route-input-label-row">
+                    <small>Điểm xuất phát</small>
+                    {userLocation && (
+                      <button
+                        type="button"
+                        className="use-gps-chip"
+                        onClick={() => {
+                          setUseGpsOrigin(true)
+                          setOriginQuery(
+                            `Vị trí GPS (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`,
+                          )
+                          setRouteOptions([])
+                        }}
+                      >
+                        Dùng GPS của tôi
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    value={originQuery}
+                    onChange={(event) => {
+                      setUseGpsOrigin(false)
+                      setOriginQuery(event.target.value)
+                    }}
+                    placeholder="Nhập địa chỉ, tên đường tại TP.HCM..."
+                    aria-label="Điểm bắt đầu"
+                    required
+                  />
+                </label>
+                <label>
+                  <small>Điểm đến</small>
+                  <input
+                    value={destinationQuery}
+                    onChange={(event) => setDestinationQuery(event.target.value)}
+                    placeholder="Nhập điểm đến tại TP.HCM..."
+                    aria-label="Điểm đến"
+                    required
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="route-swap-btn"
+                  onClick={handleSwapEndpoints}
+                  aria-label="Đổi chiều điểm đi và điểm đến"
+                  title="Đổi chiều"
+                >
+                  <Icon name="swap" size={17} />
+                </button>
+              </div>
+
+              <div className="preset-chips-block">
+                <span className="preset-chips-label">Gợi ý nhanh tuyến Bình Thạnh:</span>
+                <div className="preset-chips-row">
+                  {QUICK_ROUTE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`preset-chip ${
+                        originQuery === preset.origin && destinationQuery === preset.destination
+                          ? 'active'
+                          : ''
+                      }`}
+                      onClick={() => handleSelectPreset(preset)}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button className="primary-button" type="submit" disabled={isRouting}>
+                <Icon name="route" size={18} />
+                {isRouting ? 'Đang phân tích tuyến né ngập...' : 'Tính tuyến và tránh điểm ngập'}
+              </button>
+            </form>
+
+            {routingError && (
+              <p className="route-routing-error" role="alert">
+                {routingError}
+              </p>
+            )}
+            {fallbackNotice && (
+              <p className="route-routing-error" role="status">
+                {fallbackNotice}
+              </p>
+            )}
+
+            {selectedRoute && recommendedRoute && selectedAssessment && (
+              <div className="route-options-block">
+                <div className="route-result-summary">
+                  <div>
+                    <span className="route-summary-eyebrow">
+                      {selectedRoute.id !== recommendedRoute.id
+                        ? 'Tuyến bạn đang xem'
+                        : hasClearRoute
+                          ? 'Tuyến an toàn được đề xuất'
+                          : 'Tuyến ít rủi ro nhất hiện có'}
+                    </span>
+                    <strong>
+                      {selectedRoute.durationMinutes + selectedAssessment.addedMinutes} phút{' '}
+                      <small>· {selectedRoute.distanceKm.toFixed(1)} km</small>
+                    </strong>
+                  </div>
+                  <RouteFeedback route={selectedRoute} activeAlerts={activeAlerts} />
+                </div>
+
+                {resolvedLabels && (
+                  <p className="route-resolved-endpoints">
+                    <b>Lộ trình:</b> {resolvedLabels.origin.split(',')[0]} →{' '}
+                    {resolvedLabels.destination.split(',')[0]}
+                  </p>
+                )}
+
+                <div className="route-options" aria-label="Các phương án lộ trình">
+                  {routeOptions.map((route) => (
+                    <RouteOptionButton
+                      key={route.id}
+                      route={route}
+                      activeAlerts={activeAlerts}
+                      recommended={route.id === recommendedRoute.id}
+                      selected={route.id === selectedRoute.id}
+                      onSelect={() => setSelectedRouteId(route.id)}
+                    />
+                  ))}
+                </div>
+
+                {selectedAssessment.critical.length > 0 ? (
+                  <p className="route-safety-note is-danger">
+                    Cảnh báo: Tuyến này cắt qua{' '}
+                    <b>{selectedAssessment.critical.map((a) => a.address).join(', ')}</b> đang ngập sâu. Nên chọn phương án thay thế hoặc lùi thời gian di chuyển.
+                  </p>
+                ) : (
+                  <p className="route-safety-note">
+                    Thuật toán tự động cập nhật ngay khi Kiểm duyệt viên duyệt điểm ngập mới lên bản đồ.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
-          <button className="primary-button" type="button" onClick={requestRoute} disabled={isRouting}>
-            <span aria-hidden="true">⌁</span> {isRouting ? 'Đang tính tuyến...' : 'Tính tuyến và tránh điểm ngập'}
-          </button>
-          {routingError && <p className="route-routing-error" role="alert">{routingError}</p>}
-
-          {routeRequested && (
-            <div className="route-options-block">
-              <div className="route-result-summary">
-                <div>
-                  <span className="route-summary-eyebrow">
-                    {selectedRoute.id !== recommendedRoute.id
-                      ? 'Tuyến bạn đang chọn'
-                      : hasClearRoute
-                        ? 'Tuyến ít rủi ro nhất'
-                        : 'Chưa có tuyến tránh hoàn toàn'}
-                  </span>
-                  <strong>{selectedRoute.durationMinutes + assessment.addedMinutes} phút <small>· {selectedRoute.distanceKm.toFixed(1)} km</small></strong>
-                </div>
-                <RouteFeedback route={selectedRoute} />
+          <div className="route-preview">
+            {selectedRoute && routeOptions.length > 0 ? (
+              <RouteMap
+                options={routeOptions}
+                selectedRoute={selectedRoute}
+                activeAlerts={activeAlerts}
+                nearbyAlerts={nearbyAlerts}
+              />
+            ) : (
+              <div className="route-empty">
+                <span>
+                  <Icon name="route" size={30} />
+                </span>
+                <h2>Đối chiếu lộ trình né ngập thời gian thực</h2>
+                <p>
+                  Nhập điểm đi & điểm đến bất kỳ tại TP.HCM hoặc chọn nhanh gợi ý tuyến Bình Thạnh để hệ thống né toàn bộ các tuyến đang ngập sâu.
+                </p>
               </div>
-
-              <div className="route-options" aria-label="Các lựa chọn tuyến đường">
-                {routeOptions.map((route) => (
-                  <RouteOptionButton
-                    key={route.id}
-                    route={route}
-                    recommended={route.id === recommendedRoute.id}
-                    selected={route.id === selectedRoute.id}
-                    onSelect={() => setSelectedRouteId(route.id)}
-                  />
-                ))}
-              </div>
-
-              <p className="route-safety-note">
-                {assessment.critical.length > 0
-                  ? 'Tuyến đang chọn giao với điểm ngập nguy hiểm. Nên cân nhắc đổi lộ trình.'
-                  : 'Hãy kiểm tra thực tế tại hiện trường khi mưa lớn hoặc triều cường.'}
-              </p>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-
-        <div className="route-preview">
-          {routeRequested ? (
-            <RouteMap trip={trip} options={routeOptions} selectedRoute={selectedRoute} nearbyAlerts={nearbyAlerts} />
-          ) : (
-            <div className="route-empty">
-              <span><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M6 17v-5a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3" /></svg></span>
-              <h2>So sánh các lựa chọn đường đi</h2>
-              <p>Chọn điểm bắt đầu và lộ trình để xem đánh giá mức độ ảnh hưởng ngập lụt.</p>
-            </div>
-          )}
-        </div>
-      </div>
       </div>
     </section>
   )

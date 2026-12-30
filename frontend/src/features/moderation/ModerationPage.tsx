@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Icon from '../../components/Icon'
+import { moderationApi } from '../../services/api'
+import type { ModerationQueueItem } from '../../services/api'
+import {
+  formatDateTimeVi,
+  formatRelativeTime,
+  roadTypeMeta,
+  severityMeta,
+} from '../alerts/alert-data'
+import type { ClearanceReport, FloodAlert } from '../alerts/alert-data'
+
+const AI_FLAG_LABELS: Record<string, string> = {
+  OUTSIDE_HCMC_BOUNDS: 'Ngoài phạm vi TP.HCM',
+  MISSING_PHOTO: 'Thiếu ảnh hiện trường',
+  GPS_DISTANCE_MISMATCH: 'GPS lệch >3km',
+  INVALID_LOCAL_TIME: 'Thiếu/sai giờ thiết bị',
+  FUTURE_LOCAL_TIMESTAMP: 'Giờ thiết bị vượt tương lai',
+  LOCAL_TIME_SKEW_HIGH: 'Lệch giờ >60 phút',
+  LOCAL_TIME_SKEW_MODERATE: 'Lệch giờ >20 phút',
+  DUPLICATE_USER_SPAM_150M: 'Trùng tài khoản <150m',
+  SPAM_BURST_150M: 'Báo dồn dập <150m',
+  NEARBY_RECENT_REPORT_150M: 'Có báo cáo gần <150m',
+  EXTREME_DEPTH_ANOMALY: 'Ngập cực sâu >=75cm',
+  HIGH_DEPTH_WITHOUT_PHOTO: 'Ngập sâu không kèm ảnh',
+  DEPTH_CONFLICT_NEARBY: 'Chênh độ sâu điểm lân cận',
+}
+
+type ModerationPageProps = {
+  onModerated: (message: string) => Promise<void> | void
+  onQueueCountChange?: (count: number) => void
+}
+
+function getScoreTone(score: number): 'high' | 'medium' | 'low' {
+  if (score >= 75) return 'high'
+  if (score >= 45) return 'medium'
+  return 'low'
+}
+
+function QueueAlertCard({
+  orderIndex,
+  alert,
+  busy,
+  onAction,
+}: {
+  orderIndex: number
+  alert: FloodAlert
+  busy: boolean
+  onAction: (
+    alertId: string,
+    payload: { action: 'approve' | 'reject'; ttlMinutes?: number; moderationNote?: string },
+  ) => Promise<void>
+}) {
+  const defaultTtl = alert.ttlMinutes || roadTypeMeta[alert.roadType]?.defaultTtlMinutes || 75
+  const [ttlMinutes, setTtlMinutes] = useState<number>(defaultTtl)
+  const [note, setNote] = useState('')
+
+  const sev = severityMeta[alert.severity]
+  const road = roadTypeMeta[alert.roadType] ?? roadTypeMeta.standard
+  const author =
+    typeof alert.userId === 'object' && alert.userId
+      ? `${alert.userId.displayName}${alert.userId.email ? ` (${alert.userId.email})` : ''}`
+      : 'Người dùng'
+  const scoreTone = getScoreTone(alert.aiCheck?.score ?? 0)
+
+  return (
+    <article className="mod-card">
+      <div className="mod-card-head">
+        <div className="mod-head-left">
+          <span className="mod-fcfs-rank">#{orderIndex} · FCFS</span>
+          <span className="mod-type-badge type-alert">Báo ngập mới</span>
+          <span
+            className="detail-severity-pill"
+            style={{ color: sev.color, background: sev.bg }}
+          >
+            {alert.depthCm}cm · {sev.label}
+          </span>
+        </div>
+        <time className="mod-time" title={formatDateTimeVi(alert.createdAt)}>
+          Gửi {formatRelativeTime(alert.createdAt)} ({formatDateTimeVi(alert.createdAt)})
+        </time>
+      </div>
+
+      <div className="mod-card-body">
+        <div className="mod-main-info">
+          <h3>{alert.title}</h3>
+          <p className="mod-address">{alert.address}</p>
+
+          <dl className="mod-meta-list">
+            <div>
+              <dt>Người gửi</dt>
+              <dd>{author}</dd>
+            </div>
+            <div>
+              <dt>Hạ tầng đường</dt>
+              <dd>{road.label}</dd>
+            </div>
+            <div>
+              <dt>Tọa độ đoạn ngập</dt>
+              <dd>
+                {alert.lat.toFixed(5)}, {alert.lng.toFixed(5)} ({alert.path.length} điểm)
+              </dd>
+            </div>
+            <div>
+              <dt>Giờ máy người gửi</dt>
+              <dd>{alert.reportedAtLocal ? formatDateTimeVi(alert.reportedAtLocal) : 'Không có'}</dd>
+            </div>
+          </dl>
+
+          {alert.note && (
+            <p className="mod-user-note">
+              <b>Ghi chú người dân:</b> {alert.note}
+            </p>
+          )}
+
+          <div className={`mod-ai-box score-${scoreTone}`}>
+            <div className="mod-ai-header">
+              <strong>AI Check: {alert.aiCheck?.score ?? 0}/100 điểm</strong>
+              <span>
+                {scoreTone === 'high'
+                  ? 'Độ tin cậy tốt'
+                  : scoreTone === 'medium'
+                    ? 'Cần đối chiếu'
+                    : 'Rủi ro cao'}
+              </span>
+            </div>
+            <p>{alert.aiCheck?.summary || 'Chưa có nhận xét tự động.'}</p>
+            {alert.aiCheck?.flags?.length > 0 && (
+              <div className="mod-flag-list">
+                {alert.aiCheck.flags.map((flag) => (
+                  <span key={flag} className="mod-flag-chip">
+                    {AI_FLAG_LABELS[flag] || flag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mod-media-col">
+          {alert.photoUrl ? (
+            <a href={alert.photoUrl} target="_blank" rel="noreferrer" className="mod-photo-link">
+              <img src={alert.photoUrl} alt={`Ảnh báo ngập ${alert.address}`} loading="lazy" />
+              <span>Mở ảnh gốc</span>
+            </a>
+          ) : (
+            <div className="mod-photo-empty">
+              <Icon name="camera" size={24} />
+              <span>Không đính kèm ảnh</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mod-controls">
+        <div className="mod-ttl-control">
+          <label htmlFor={`ttl-${alert.id}`}>Thời hạn tự gỡ (phút):</label>
+          <div className="mod-ttl-inputs">
+            <input
+              id={`ttl-${alert.id}`}
+              type="number"
+              min={5}
+              max={1440}
+              value={ttlMinutes}
+              onChange={(event) => setTtlMinutes(Math.max(5, Number(event.target.value) || 45))}
+            />
+            {[30, 45, 75, 120].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={ttlMinutes === preset ? 'active' : ''}
+                onClick={() => setTtlMinutes(preset)}
+              >
+                {preset}p
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <input
+          className="mod-note-input"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="Ghi chú kiểm duyệt (tùy chọn)..."
+        />
+
+        <div className="mod-action-buttons">
+          <button
+            type="button"
+            className="mod-reject-btn"
+            disabled={busy}
+            onClick={() =>
+              void onAction(alert.id, { action: 'reject', moderationNote: note })
+            }
+          >
+            <Icon name="close" size={17} />
+            Từ chối
+          </button>
+          <button
+            type="button"
+            className="mod-approve-btn"
+            disabled={busy}
+            onClick={() =>
+              void onAction(alert.id, {
+                action: 'approve',
+                ttlMinutes,
+                moderationNote: note,
+              })
+            }
+          >
+            <Icon name="check" size={17} />
+            Duyệt lên bản đồ ({ttlMinutes}p)
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function QueueClearanceCard({
+  orderIndex,
+  clearance,
+  busy,
+  onAction,
+}: {
+  orderIndex: number
+  clearance: ClearanceReport
+  busy: boolean
+  onAction: (
+    clearanceId: string,
+    payload: { action: 'approve' | 'reject'; moderationNote?: string },
+  ) => Promise<void>
+}) {
+  const [note, setNote] = useState('')
+  const targetAlert =
+    typeof clearance.alertId === 'object' && clearance.alertId ? clearance.alertId : null
+  const author =
+    typeof clearance.userId === 'object' && clearance.userId
+      ? `${clearance.userId.displayName}${clearance.userId.email ? ` (${clearance.userId.email})` : ''}`
+      : 'Người dùng'
+  const suspicious = Boolean(clearance.aiCheck?.suspicious)
+
+  return (
+    <article className={`mod-card ${suspicious ? 'is-suspicious' : ''}`}>
+      <div className="mod-card-head">
+        <div className="mod-head-left">
+          <span className="mod-fcfs-rank">#{orderIndex} · FCFS</span>
+          <span className={`mod-type-badge ${suspicious ? 'type-suspicious' : 'type-clearance'}`}>
+            {suspicious ? 'Báo hết ngập nghi vấn' : 'Báo đã hết ngập'}
+          </span>
+        </div>
+        <time className="mod-time">
+          Gửi {formatRelativeTime(clearance.createdAt)} ({formatDateTimeVi(clearance.createdAt)})
+        </time>
+      </div>
+
+      <div className="mod-card-body">
+        <div className="mod-main-info">
+          <h3>
+            Yêu cầu gỡ điểm ngập:{' '}
+            {targetAlert ? `${targetAlert.address} (${targetAlert.depthCm}cm)` : 'Điểm ngập'}
+          </h3>
+          {targetAlert && <p className="mod-address">Tình trạng gốc: {targetAlert.title}</p>}
+
+          <dl className="mod-meta-list">
+            <div>
+              <dt>Người báo hết ngập</dt>
+              <dd>{author}</dd>
+            </div>
+            <div>
+              <dt>Giờ máy người gửi</dt>
+              <dd>
+                {clearance.reportedAtLocal ? formatDateTimeVi(clearance.reportedAtLocal) : 'Không có'}
+              </dd>
+            </div>
+          </dl>
+
+          {clearance.note && (
+            <p className="mod-user-note">
+              <b>Ghi chú rút nước:</b> {clearance.note}
+            </p>
+          )}
+
+          <div className={`mod-ai-box ${suspicious ? 'score-low' : 'score-high'}`}>
+            <div className="mod-ai-header">
+              <strong>
+                AI Chống báo giả: {clearance.aiCheck?.score ?? 0}/100 điểm
+              </strong>
+              <span>{suspicious ? 'Cảnh báo nghi vấn (Griefing)' : 'Hợp lệ · Chờ xác nhận'}</span>
+            </div>
+            <p>{clearance.aiCheck?.reason || 'Đang chờ Kiểm duyệt viên xác minh.'}</p>
+          </div>
+        </div>
+
+        <div className="mod-media-col">
+          {clearance.photoUrl ? (
+            <a href={clearance.photoUrl} target="_blank" rel="noreferrer" className="mod-photo-link">
+              <img src={clearance.photoUrl} alt="Ảnh xác nhận hết ngập" loading="lazy" />
+              <span>Mở ảnh gốc</span>
+            </a>
+          ) : (
+            <div className="mod-photo-empty">
+              <Icon name="camera" size={24} />
+              <span>Không có ảnh rút nước</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mod-controls">
+        <input
+          className="mod-note-input"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="Ghi chú xử lý báo hết ngập (tùy chọn)..."
+        />
+
+        <div className="mod-action-buttons">
+          <button
+            type="button"
+            className="mod-reject-btn"
+            disabled={busy}
+            onClick={() =>
+              void onAction(clearance.id, { action: 'reject', moderationNote: note })
+            }
+          >
+            <Icon name="close" size={17} />
+            Từ chối (Giữ cảnh báo)
+          </button>
+          <button
+            type="button"
+            className="mod-approve-btn"
+            disabled={busy}
+            onClick={() =>
+              void onAction(clearance.id, { action: 'approve', moderationNote: note })
+            }
+          >
+            <Icon name="check" size={17} />
+            Xác nhận hết ngập (Gỡ)
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+export default function ModerationPage({
+  onModerated,
+  onQueueCountChange,
+}: ModerationPageProps) {
+  const [queue, setQueue] = useState<ModerationQueueItem[]>([])
+  const [counts, setCounts] = useState({ total: 0, alerts: 0, clearances: 0 })
+  const [filterType, setFilterType] = useState<'all' | 'alert' | 'clearance'>('all')
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const loadQueue = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await moderationApi.getQueue()
+      setQueue(data.queue)
+      setCounts(data.counts)
+      onQueueCountChange?.(data.counts.total)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tải hàng đợi kiểm duyệt.')
+    } finally {
+      setLoading(false)
+    }
+  }, [onQueueCountChange])
+
+  useEffect(() => {
+    void loadQueue()
+  }, [loadQueue])
+
+  const filteredQueue = useMemo(
+    () =>
+      queue.filter((entry) => filterType === 'all' || entry.queueType === filterType),
+    [filterType, queue],
+  )
+
+  const handleAlertDecision = async (
+    alertId: string,
+    payload: { action: 'approve' | 'reject'; ttlMinutes?: number; moderationNote?: string },
+  ) => {
+    setBusyId(alertId)
+    setError('')
+    try {
+      const res = await moderationApi.moderateAlert(alertId, payload)
+      await Promise.all([loadQueue(), Promise.resolve(onModerated(res.message))])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xử lý báo cáo ngập.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleClearanceDecision = async (
+    clearanceId: string,
+    payload: { action: 'approve' | 'reject'; moderationNote?: string },
+  ) => {
+    setBusyId(clearanceId)
+    setError('')
+    try {
+      const res = await moderationApi.moderateClearance(clearanceId, payload)
+      await Promise.all([loadQueue(), Promise.resolve(onModerated(res.message))])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xử lý báo cáo hết ngập.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <section className="app-page moderation-page">
+      <div className="page-container moderation-container">
+        <header className="page-header">
+          <div>
+            <p>Điều phối viên · First Come First Serve (Cũ nhất lên đầu)</p>
+            <h1>Hàng đợi kiểm duyệt</h1>
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => void loadQueue()}
+            aria-label="Làm mới hàng đợi"
+          >
+            <Icon name="refresh" size={19} />
+          </button>
+        </header>
+
+        <div className="summary-strip summary-strip-3">
+          <div>
+            <span>Tổng chờ xử lý</span>
+            <strong>{counts.total} mục</strong>
+          </div>
+          <div>
+            <span>Báo ngập mới</span>
+            <strong>{counts.alerts} báo cáo</strong>
+          </div>
+          <div>
+            <span>Báo hết ngập</span>
+            <strong className={counts.clearances > 0 ? 'danger' : ''}>
+              {counts.clearances} yêu cầu
+            </strong>
+          </div>
+        </div>
+
+        <div className="subtab-bar" role="tablist" aria-label="Lọc loại báo cáo chờ duyệt">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterType === 'all'}
+            className={filterType === 'all' ? 'active' : ''}
+            onClick={() => setFilterType('all')}
+          >
+            Tất cả theo thứ tự gửi <span>{counts.total}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterType === 'alert'}
+            className={filterType === 'alert' ? 'active' : ''}
+            onClick={() => setFilterType('alert')}
+          >
+            Báo ngập mới <span>{counts.alerts}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterType === 'clearance'}
+            className={filterType === 'clearance' ? 'active' : ''}
+            onClick={() => setFilterType('clearance')}
+          >
+            Báo hết ngập <span>{counts.clearances}</span>
+          </button>
+        </div>
+
+        {error && <p className="route-routing-error" role="alert">{error}</p>}
+
+        {loading && filteredQueue.length === 0 ? (
+          <div className="empty-state-box">
+            <strong>Đang tải hàng đợi kiểm duyệt...</strong>
+            <p>Đang đồng bộ các báo cáo mới nhất từ cơ sở dữ liệu.</p>
+          </div>
+        ) : filteredQueue.length === 0 ? (
+          <div className="empty-state-box">
+            <strong>Hàng đợi đã được xử lý sạch</strong>
+            <p>Không còn báo cáo ngập hoặc yêu cầu gỡ ngập nào đang chờ xác minh.</p>
+          </div>
+        ) : (
+          <div className="mod-queue-list">
+            {filteredQueue.map((entry, idx) =>
+              entry.queueType === 'alert' ? (
+                <QueueAlertCard
+                  key={`alert-${entry.item.id}`}
+                  orderIndex={idx + 1}
+                  alert={entry.item}
+                  busy={busyId === entry.item.id}
+                  onAction={handleAlertDecision}
+                />
+              ) : (
+                <QueueClearanceCard
+                  key={`clearance-${entry.item.id}`}
+                  orderIndex={idx + 1}
+                  clearance={entry.item}
+                  busy={busyId === entry.item.id}
+                  onAction={handleClearanceDecision}
+                />
+              ),
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

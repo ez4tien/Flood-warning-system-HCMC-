@@ -1,27 +1,77 @@
 import { Fragment } from 'react'
 import { Circle, CircleMarker, Polyline, Tooltip } from 'react-leaflet'
 import { severityMeta } from '../alerts/alert-data'
-import type { FloodAlert } from '../alerts/alert-data'
+import type { Coordinate, FloodAlert } from '../alerts/alert-data'
 import OpenStreetMapView from './OpenStreetMapView'
+import type { MapFocus, MapLayerStyle } from './OpenStreetMapView'
 
 type FloodMapProps = {
   alerts: FloodAlert[]
-  selectedAlertId: number | null
+  selectedAlertId: string | null
+  userLocation?: Coordinate | null
+  focusTarget?: MapFocus
+  layerStyle: MapLayerStyle
   onSelectAlert: (alert: FloodAlert) => void
 }
 
-export default function FloodMap({ alerts, selectedAlertId, onSelectAlert }: FloodMapProps) {
+export default function FloodMap({
+  alerts,
+  selectedAlertId,
+  userLocation,
+  focusTarget,
+  layerStyle,
+  onSelectAlert,
+}: FloodMapProps) {
   const selectedAlert = alerts.find((alert) => alert.id === selectedAlertId)
+  const resolvedFocus: MapFocus | undefined =
+    focusTarget
+    ?? (selectedAlert
+      ? {
+          id: `alert-${selectedAlert.id}`,
+          position: [selectedAlert.lat, selectedAlert.lng],
+          zoom: 16,
+        }
+      : undefined)
 
   return (
     <OpenStreetMapView
       className="osm-map"
       center={[10.797, 106.714]}
       zoom={14}
-      focus={selectedAlert
-        ? { id: selectedAlert.id, position: [selectedAlert.lat, selectedAlert.lng], zoom: 16 }
-        : undefined}
+      focus={resolvedFocus}
+      layerStyle={layerStyle}
     >
+      {userLocation && (
+        <>
+          <Circle
+            center={[userLocation.lat, userLocation.lng]}
+            radius={45}
+            pathOptions={{
+              color: '#1a73e8',
+              fillColor: '#1a73e8',
+              fillOpacity: 0.14,
+              opacity: 0.35,
+              weight: 1,
+            }}
+            interactive={false}
+          />
+          <CircleMarker
+            center={[userLocation.lat, userLocation.lng]}
+            radius={8}
+            pathOptions={{
+              color: '#ffffff',
+              fillColor: '#1a73e8',
+              fillOpacity: 1,
+              weight: 3,
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -8]} className="flood-depth-tooltip">
+              Vị trí của bạn
+            </Tooltip>
+          </CircleMarker>
+        </>
+      )}
+
       {alerts.map((alert) => {
         const color = severityMeta[alert.severity].color
         const selected = alert.id === selectedAlertId
@@ -42,7 +92,7 @@ export default function FloodMap({ alerts, selectedAlertId, onSelectAlert }: Flo
                 opacity: 1,
                 weight: selected ? 10 : 8,
               }}
-              interactive={false}
+              eventHandlers={{ click: () => onSelectAlert(alert) }}
             />
             <Polyline
               positions={path}
@@ -61,8 +111,8 @@ export default function FloodMap({ alerts, selectedAlertId, onSelectAlert }: Flo
               pathOptions={{
                 color,
                 fillColor: color,
-                fillOpacity: 0.09,
-                opacity: 0.28,
+                fillOpacity: 0.1,
+                opacity: 0.3,
                 weight: 1,
               }}
               interactive={false}
@@ -74,7 +124,7 @@ export default function FloodMap({ alerts, selectedAlertId, onSelectAlert }: Flo
               eventHandlers={{ click: () => onSelectAlert(alert) }}
             >
               <Tooltip permanent direction="right" offset={[9, 0]} className="flood-depth-tooltip">
-                {alert.depth}cm
+                {alert.depthCm}cm
               </Tooltip>
             </CircleMarker>
           </Fragment>

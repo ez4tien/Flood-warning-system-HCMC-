@@ -1,7 +1,6 @@
-import { alerts } from '../alerts/alert-data'
-import type { FloodAlert } from '../alerts/alert-data'
+import type { Coordinate, FloodAlert } from '../alerts/alert-data'
 
-export type Coordinate = { lat: number; lng: number }
+export type { Coordinate }
 
 export type RouteOption = {
   id: string
@@ -11,11 +10,11 @@ export type RouteOption = {
   path: Coordinate[]
 }
 
-export type DemoTrip = {
+export type QuickRoutePreset = {
   id: string
-  origin: { id: string; label: string; coordinate: Coordinate }
-  destination: { id: string; label: string; coordinate: Coordinate }
-  options: RouteOption[]
+  shortLabel: string
+  origin: string
+  destination: string
 }
 
 export type RouteAssessment = {
@@ -25,106 +24,37 @@ export type RouteAssessment = {
   addedMinutes: number
 }
 
-export const demoTrips: DemoTrip[] = [
+export const QUICK_ROUTE_PRESETS: QuickRoutePreset[] = [
   {
     id: 'nhc-landmark',
-    origin: { id: 'nguyen-huu-canh', label: 'Nguyễn Hữu Cảnh, Bình Thạnh', coordinate: { lat: 10.790169, lng: 106.719281 } },
-    destination: { id: 'landmark-81', label: 'Landmark 81', coordinate: { lat: 10.7945, lng: 106.7218 } },
-    options: [
-      {
-        id: 'direct',
-        name: 'Tuyến ngắn nhất',
-        distanceKm: 2.1,
-        durationMinutes: 9,
-        path: [
-          { lat: 10.7878, lng: 106.7165 },
-          ...alerts[0].path,
-          { lat: 10.7948, lng: 106.7245 },
-        ],
-      },
-      {
-        id: 'detour',
-        name: 'Tuyến tránh ngập',
-        distanceKm: 3.4,
-        durationMinutes: 15,
-        path: [
-          { lat: 10.7878, lng: 106.7165 },
-          { lat: 10.7868, lng: 106.7174 },
-          { lat: 10.7857, lng: 106.7205 },
-          { lat: 10.7861, lng: 106.7235 },
-          { lat: 10.7898, lng: 106.7258 },
-          { lat: 10.7948, lng: 106.7245 },
-        ],
-      },
-    ],
+    shortLabel: 'Nguyễn Hữu Cảnh → Landmark 81',
+    origin: 'Đường Nguyễn Hữu Cảnh, Bình Thạnh',
+    destination: 'Landmark 81, Bình Thạnh',
   },
   {
-    id: 'ung-van-khiem-mien-dong',
-    origin: { id: 'ung-van-khiem', label: 'Ung Văn Khiêm, Bình Thạnh', coordinate: { lat: 10.806005, lng: 106.714974 } },
-    destination: { id: 'ben-xe-mien-dong', label: 'Bến xe Miền Đông cũ', coordinate: { lat: 10.8146, lng: 106.7081 } },
-    options: [
-      {
-        id: 'direct',
-        name: 'Tuyến ngắn nhất',
-        distanceKm: 2.6,
-        durationMinutes: 11,
-        path: [
-          { lat: 10.8018, lng: 106.7112 },
-          ...alerts[1].path,
-          { lat: 10.8101, lng: 106.7192 },
-        ],
-      },
-      {
-        id: 'detour',
-        name: 'Tuyến tránh ngập',
-        distanceKm: 3.8,
-        durationMinutes: 17,
-        path: [
-          { lat: 10.8018, lng: 106.7112 },
-          { lat: 10.804, lng: 106.7102 },
-          { lat: 10.8088, lng: 106.7105 },
-          { lat: 10.8112, lng: 106.7134 },
-          { lat: 10.8101, lng: 106.7192 },
-        ],
-      },
-    ],
+    id: 'uvk-miendong',
+    shortLabel: 'Ung Văn Khiêm → BX Miền Đông cũ',
+    origin: 'Đường Ung Văn Khiêm, Bình Thạnh',
+    destination: 'Bến xe Miền Đông cũ, Bình Thạnh',
   },
   {
-    id: 'xo-viet-ba-chieu',
-    origin: { id: 'xo-viet-nghe-tinh', label: 'Xô Viết Nghệ Tĩnh, Bình Thạnh', coordinate: { lat: 10.798669, lng: 106.708869 } },
-    destination: { id: 'cho-ba-chieu', label: 'Chợ Bà Chiểu', coordinate: { lat: 10.8152, lng: 106.6967 } },
-    options: [
-      {
-        id: 'direct',
-        name: 'Tuyến ngắn nhất',
-        distanceKm: 1.7,
-        durationMinutes: 8,
-        path: [
-          { lat: 10.7949, lng: 106.7048 },
-          ...alerts[2].path,
-          { lat: 10.802, lng: 106.7132 },
-        ],
-      },
-      {
-        id: 'detour',
-        name: 'Tuyến tránh ngập',
-        distanceKm: 2.9,
-        durationMinutes: 14,
-        path: [
-          { lat: 10.7949, lng: 106.7048 },
-          { lat: 10.7932, lng: 106.7075 },
-          { lat: 10.7934, lng: 106.7116 },
-          { lat: 10.7978, lng: 106.7147 },
-          { lat: 10.802, lng: 106.7132 },
-        ],
-      },
-    ],
+    id: 'xvnt-bachieu',
+    shortLabel: 'Xô Viết Nghệ Tĩnh → Chợ Bà Chiểu',
+    origin: 'Xô Viết Nghệ Tĩnh, Bình Thạnh',
+    destination: 'Chợ Bà Chiểu, Bình Thạnh',
   },
 ]
 
 function project(point: Coordinate, latitudeReference: number) {
   const longitudeScale = 111_320 * Math.cos((latitudeReference * Math.PI) / 180)
   return { x: point.lng * longitudeScale, y: point.lat * 110_540 }
+}
+
+function pointToPointMeters(a: Coordinate, b: Coordinate) {
+  const refLat = (a.lat + b.lat) / 2
+  const pa = project(a, refLat)
+  const pb = project(b, refLat)
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y)
 }
 
 function pointToSegmentDistance(point: Coordinate, start: Coordinate, end: Coordinate) {
@@ -135,9 +65,10 @@ function pointToSegmentDistance(point: Coordinate, start: Coordinate, end: Coord
   const dx = b.x - a.x
   const dy = b.y - a.y
   const lengthSquared = dx * dx + dy * dy
-  const projection = lengthSquared === 0
-    ? 0
-    : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared))
+  const projection =
+    lengthSquared === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared))
   return Math.hypot(p.x - (a.x + projection * dx), p.y - (a.y + projection * dy))
 }
 
@@ -179,6 +110,30 @@ function segmentDistance(a: Coordinate, b: Coordinate, c: Coordinate, d: Coordin
 }
 
 export function distanceToAlert(routePath: Coordinate[], alertPath: Coordinate[]) {
+  if (routePath.length === 0 || alertPath.length === 0) {
+    return Number.POSITIVE_INFINITY
+  }
+
+  if (routePath.length === 1 && alertPath.length === 1) {
+    return pointToPointMeters(routePath[0], alertPath[0])
+  }
+
+  if (alertPath.length === 1) {
+    let min = Number.POSITIVE_INFINITY
+    for (let i = 0; i < routePath.length - 1; i += 1) {
+      min = Math.min(min, pointToSegmentDistance(alertPath[0], routePath[i], routePath[i + 1]))
+    }
+    return min
+  }
+
+  if (routePath.length === 1) {
+    let min = Number.POSITIVE_INFINITY
+    for (let j = 0; j < alertPath.length - 1; j += 1) {
+      min = Math.min(min, pointToSegmentDistance(routePath[0], alertPath[j], alertPath[j + 1]))
+    }
+    return min
+  }
+
   let minimum = Number.POSITIVE_INFINITY
   for (let routeIndex = 0; routeIndex < routePath.length - 1; routeIndex += 1) {
     for (let alertIndex = 0; alertIndex < alertPath.length - 1; alertIndex += 1) {
@@ -196,41 +151,62 @@ export function distanceToAlert(routePath: Coordinate[], alertPath: Coordinate[]
   return minimum
 }
 
-export function assessRoute(route: RouteOption): RouteAssessment {
+export function assessRoute(route: RouteOption, activeAlerts: FloodAlert[]): RouteAssessment {
   const assessment: RouteAssessment = { critical: [], warnings: [], watch: [], addedMinutes: 0 }
 
-  alerts.forEach((alert) => {
-    const distance = distanceToAlert(route.path, alert.path)
-    if (alert.severity === 'critical' && distance <= 90) assessment.critical.push(alert)
-    if (alert.severity === 'warning' && distance <= 75) {
+  activeAlerts.forEach((alert) => {
+    const alertGeometry =
+      alert.path && alert.path.length > 0 ? alert.path : [{ lat: alert.lat, lng: alert.lng }]
+    const distance = distanceToAlert(route.path, alertGeometry)
+
+    if (alert.severity === 'critical' && distance <= 95) {
+      assessment.critical.push(alert)
+      assessment.addedMinutes += 20
+    } else if (alert.severity === 'warning' && distance <= 80) {
       assessment.warnings.push(alert)
-      assessment.addedMinutes += 8
-    }
-    if (alert.severity === 'watch' && distance <= 55) {
+      assessment.addedMinutes += 9
+    } else if (alert.severity === 'watch' && distance <= 60) {
       assessment.watch.push(alert)
-      assessment.addedMinutes += 3
+      assessment.addedMinutes += 4
     }
   })
 
   return assessment
 }
 
-export function chooseRecommendedRoute(options: RouteOption[]) {
+export function chooseRecommendedRoute(
+  options: RouteOption[],
+  activeAlerts: FloodAlert[],
+): RouteOption {
   return [...options].sort((a, b) => {
+    // Thuật toán né ngập cực đoan: phạt rất nặng tuyến cắt qua điểm ngập critical & warning
     const riskScore = (route: RouteOption) => {
-      const assessment = assessRoute(route)
-      return assessment.critical.length * 10_000
-        + assessment.warnings.length * 1_000
-        + assessment.watch.length * 100
+      const assessment = assessRoute(route, activeAlerts)
+      const criticalDepthSum = assessment.critical.reduce((sum, item) => sum + item.depthCm, 0)
+      const warningDepthSum = assessment.warnings.reduce((sum, item) => sum + item.depthCm, 0)
+
+      return (
+        assessment.critical.length * 100_000
+        + criticalDepthSum * 200
+        + assessment.warnings.length * 12_000
+        + warningDepthSum * 50
+        + assessment.watch.length * 1_200
         + assessment.addedMinutes
         + route.durationMinutes
+      )
     }
     return riskScore(a) - riskScore(b)
   })[0]
 }
 
-export function getNearbyAlerts(paths: Coordinate[][], radiusMeters = 500) {
-  return alerts.filter((alert) =>
-    paths.some((path) => distanceToAlert(path, alert.path) <= radiusMeters),
-  )
+export function getNearbyAlerts(
+  paths: Coordinate[][],
+  activeAlerts: FloodAlert[],
+  radiusMeters = 550,
+): FloodAlert[] {
+  return activeAlerts.filter((alert) => {
+    const alertGeometry =
+      alert.path && alert.path.length > 0 ? alert.path : [{ lat: alert.lat, lng: alert.lng }]
+    return paths.some((path) => distanceToAlert(path, alertGeometry) <= radiusMeters)
+  })
 }
