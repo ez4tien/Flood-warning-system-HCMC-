@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './components/Icon'
 import AccountPage from './features/account/AccountPage'
 import type { AccountProfile } from './features/account/account-data'
@@ -26,6 +26,11 @@ type Tab = 'map' | 'alerts' | 'route' | 'moderation' | 'profile'
 type PendingAuthIntent = { kind: 'report' } | { kind: 'clearance'; alertId: string } | null
 
 export default function App() {
+  const navRef = useRef<HTMLElement | null>(null)
+  const mainRef = useRef<HTMLElement | null>(null)
+  const layerWrapperRef = useRef<HTMLDivElement | null>(null)
+  const layerTriggerRef = useRef<HTMLButtonElement | null>(null)
+
   const [tab, setTab] = useState<Tab>('map')
   const [accountSession, setAccountSession] = useState<AccountProfile | null>(null)
   const [authReady, setAuthReady] = useState(false)
@@ -89,6 +94,7 @@ export default function App() {
       setAlertsError('')
       setDetailAlert((current) => {
         if (!current) return null
+        if (current.status !== 'active') return current
         return res.alerts.find((item) => item.id === current.id) ?? null
       })
     } catch (err) {
@@ -195,13 +201,13 @@ export default function App() {
   }, [activeAlerts, activeFilter, followedDistricts, onlyFollowedOnMap])
 
   const acquireGps = useCallback(
-    (flyMapToUser: boolean) => {
+    (flyMapToUser: boolean, notifyOnError = flyMapToUser) => {
       if (!navigator.geolocation) {
         setGpsSnapshot({
           label: 'Trình duyệt không hỗ trợ định vị GPS',
           loading: false,
         })
-        if (flyMapToUser) {
+        if (notifyOnError) {
           showToast(
             'Thiết bị không hỗ trợ GPS',
             'Vui lòng kiểm tra quyền truy cập vị trí trên trình duyệt.',
@@ -234,10 +240,10 @@ export default function App() {
             label: 'Chưa cấp quyền vị trí GPS trên trình duyệt',
             loading: false,
           })
-          if (flyMapToUser) {
+          if (notifyOnError) {
             showToast(
               'Không lấy được vị trí GPS',
-              'Hãy cho phép quyền truy cập Vị trí (Location) trên trình duyệt.',
+              'Hãy cho phép quyền truy cập Vị trí (Location) trong cài đặt trình duyệt.',
             )
           }
         },
@@ -300,10 +306,63 @@ export default function App() {
 
   const isModerator = accountSession?.role === 'moderator'
   const showBellDot = isModerator ? pendingQueueCount > 0 : followedActiveCount > 0
+  const isModalOpen = reportOpen || Boolean(detailAlert)
+
+  useEffect(() => {
+    const navEl = navRef.current as (HTMLElement & { inert?: boolean }) | null
+    const mainEl = mainRef.current as (HTMLElement & { inert?: boolean }) | null
+    if (navEl) navEl.inert = isModalOpen
+    if (mainEl) mainEl.inert = isModalOpen
+  }, [isModalOpen])
+
+  useEffect(() => {
+    if (!layerMenuOpen) return
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (layerWrapperRef.current && !layerWrapperRef.current.contains(event.target as Node)) {
+        setLayerMenuOpen(false)
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setLayerMenuOpen(false)
+        layerTriggerRef.current?.focus()
+        return
+      }
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const items = Array.from(
+          layerWrapperRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [],
+        )
+        if (items.length === 0) return
+        event.preventDefault()
+        const currentIdx = items.findIndex((el) => el === document.activeElement)
+        const nextIdx =
+          event.key === 'ArrowDown'
+            ? (currentIdx + 1 + items.length) % items.length
+            : (currentIdx - 1 + items.length) % items.length
+        items[nextIdx]?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [layerMenuOpen])
 
   return (
     <div className="app-shell">
-      <nav className="app-nav" aria-label="Điều hướng chính">
+      <nav
+        ref={navRef}
+        className="app-nav"
+        aria-label="Điều hướng chính"
+        aria-hidden={isModalOpen || undefined}
+      >
         <div className="nav-brand">
           <span className="brand-mark" aria-hidden="true">
             <span />
@@ -384,9 +443,13 @@ export default function App() {
         </button>
       </nav>
 
-      <main className={`app-main ${tab === 'map' ? 'is-map-view' : ''}`}>
+      <main
+        ref={mainRef}
+        className={`app-main ${tab === 'map' ? 'is-map-view' : ''}`}
+        aria-hidden={isModalOpen || undefined}
+      >
         {tab === 'map' && (
-          <div className="map-layout">
+          <div className={`map-layout ${panelOpen ? 'panel-open' : 'panel-collapsed'}`}>
             <section
               className={`bottom-panel ${panelOpen ? '' : 'collapsed'}`}
               aria-label="Danh sách cảnh báo ngập"
@@ -395,9 +458,17 @@ export default function App() {
                 type="button"
                 className="panel-handle"
                 onClick={() => setPanelOpen((value) => !value)}
+                aria-expanded={panelOpen}
                 aria-label={panelOpen ? 'Thu gọn bảng cảnh báo' : 'Mở rộng bảng cảnh báo'}
               >
-                <span />
+                <span className="panel-handle-bar" />
+                {!panelOpen && (
+                  <strong className="panel-collapsed-summary">
+                    {alertsLoading
+                      ? 'Đang tải điểm ngập...'
+                      : `${visibleAlerts.length} khu vực đang ngập · Chạm để mở`}
+                  </strong>
+                )}
               </button>
               <div className="panel-heading">
                 <div>
@@ -553,16 +624,18 @@ export default function App() {
                   type="button"
                   aria-label="Về vị trí GPS của tôi"
                   title="Định vị GPS của tôi"
-                  onClick={() => acquireGps(true)}
+                  onClick={() => acquireGps(true, true)}
                 >
                   <Icon name="location" />
                 </button>
-                <div className="map-layer-wrapper">
+                <div className="map-layer-wrapper" ref={layerWrapperRef}>
                   <button
+                    ref={layerTriggerRef}
                     type="button"
                     aria-label="Đổi lớp nền bản đồ"
                     title="Đổi lớp nền bản đồ"
                     aria-expanded={layerMenuOpen}
+                    aria-haspopup="menu"
                     className={layerMenuOpen ? 'active' : ''}
                     onClick={() => setLayerMenuOpen((open) => !open)}
                   >
@@ -581,6 +654,7 @@ export default function App() {
                           onClick={() => {
                             setLayerStyle(key)
                             setLayerMenuOpen(false)
+                            layerTriggerRef.current?.focus()
                           }}
                         >
                           {MAP_LAYER_CONFIGS[key].label}
@@ -608,7 +682,7 @@ export default function App() {
             activeAlerts={activeAlerts}
             userLocation={userCoordinates}
             gpsLoading={gpsSnapshot.loading}
-            onRequestGps={() => acquireGps(false)}
+            onRequestGps={() => acquireGps(false, true)}
             onSelectAlert={(alert) => setDetailAlert(alert)}
           />
         </div>

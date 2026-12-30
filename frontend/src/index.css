@@ -3707,3 +3707,132 @@
     order: 0;
   }
 }
+
+/* =========================================================
+   Critique Run #2 Fix-First Enhancements
+   ========================================================= */
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.route-inputs:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(20, 123, 89, 0.12);
+}
+
+.route-inputs input:focus-visible,
+.route-inputs select:focus-visible {
+  outline: none;
+}
+
+/* Filter bar: wrap cleanly instead of clipping "Theo dõi" / "Khu vực theo dõi" */
+.filter-row {
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-x: visible;
+}
+
+.filter-row button {
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+/* Moderation two-tap confirm buttons */
+.mod-cancel-confirm-btn {
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mod-reject-btn.is-confirming {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.mod-reject-btn.is-confirming:hover {
+  background: #991b1b;
+}
+
+/* Mobile-only sheet collapse, Leaflet attribution offset, and 44x44px touch targets */
+@media (max-width: 959px) {
+  .bottom-panel.collapsed {
+    transform: none;
+    height: 54px;
+    padding: 0 16px;
+    overflow: hidden;
+  }
+
+  .bottom-panel.collapsed .panel-heading,
+  .bottom-panel.collapsed .filter-row,
+  .bottom-panel.collapsed .alert-list {
+    display: none;
+  }
+
+  .bottom-panel.collapsed .panel-handle {
+    height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .panel-handle-bar {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+
+  .panel-collapsed-summary {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  /* Keep OpenStreetMap & Leaflet attribution cleanly visible above mobile sheet */
+  .map-layout.panel-open .map-stage .leaflet-bottom {
+    bottom: calc(min(46dvh, 410px) + 6px);
+  }
+
+  .map-layout.panel-collapsed .map-stage .leaflet-bottom {
+    bottom: 60px;
+  }
+
+  /* 44x44px minimum touch targets for one-handed use in rain */
+  .icon-button,
+  .map-tools button,
+  .detail-close-btn,
+  .panel-close-mobile,
+  .report-sheet header button,
+  .route-swap-btn,
+  .search-clear-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .filter-row button,
+  .preset-chip,
+  .use-gps-chip,
+  .route-mobile-edit-btn,
+  .mobile-mod-pill {
+    min-height: 44px;
+  }
+
+  .use-gps-chip {
+    padding: 0 12px;
+  }
+
+  .route-inputs {
+    padding-right: 56px;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Circle, CircleMarker, Polyline, Tooltip } from 'react-leaflet'
 import Icon from '../../components/Icon'
@@ -230,14 +230,20 @@ export default function RoutePage({
   const [isRouting, setIsRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
 
+  const prevGpsLoadingRef = useRef(gpsLoading)
+
   useEffect(() => {
     if (waitingForGps && userLocation) {
       setUseGpsOrigin(true)
       setOriginCoord(userLocation)
       setOriginQuery(`Vị trí GPS (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`)
       setWaitingForGps(false)
+    } else if (waitingForGps && prevGpsLoadingRef.current && !gpsLoading && !userLocation) {
+      setWaitingForGps(false)
+      setRoutingError('Không thể lấy vị trí GPS. Hãy cấp quyền Vị trí trên trình duyệt hoặc nhập tên đường thủ công.')
     }
-  }, [userLocation, waitingForGps])
+    prevGpsLoadingRef.current = gpsLoading
+  }, [gpsLoading, userLocation, waitingForGps])
 
   const recommendedRoute = useMemo(
     () =>

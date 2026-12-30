@@ -60,8 +60,17 @@ function QueueAlertCard({
   ) => Promise<void>
 }) {
   const defaultTtl = alert.ttlMinutes || roadTypeMeta[alert.roadType]?.defaultTtlMinutes || 75
-  const [ttlMinutes, setTtlMinutes] = useState<number>(defaultTtl)
+  const [ttlInput, setTtlInput] = useState<string>(String(defaultTtl))
   const [note, setNote] = useState('')
+  const [confirmingReject, setConfirmingReject] = useState(false)
+
+  const clampTtl = (raw: string): number => {
+    const parsed = Number(raw)
+    if (!raw.trim() || Number.isNaN(parsed)) return defaultTtl
+    return Math.min(1440, Math.max(5, Math.round(parsed)))
+  }
+
+  const resolvedTtl = clampTtl(ttlInput)
 
   const sev = severityMeta[alert.severity]
   const road = roadTypeMeta[alert.roadType] ?? roadTypeMeta.standard
@@ -232,22 +241,25 @@ function QueueAlertCard({
 
       <div className="mod-controls">
         <div className="mod-ttl-control">
-          <label htmlFor={`ttl-${alert.id}`}>Thời hạn tự gỡ (phút):</label>
+          <label htmlFor={`ttl-${alert.id}`}>Thời hạn tự gỡ (5–1440 phút):</label>
           <div className="mod-ttl-inputs">
             <input
               id={`ttl-${alert.id}`}
-              type="number"
-              min={5}
-              max={1440}
-              value={ttlMinutes}
-              onChange={(event) => setTtlMinutes(Math.max(5, Number(event.target.value) || 45))}
+              type="text"
+              inputMode="numeric"
+              value={ttlInput}
+              onChange={(event) => {
+                const digitsOnly = event.target.value.replace(/[^\d]/g, '').slice(0, 4)
+                setTtlInput(digitsOnly)
+              }}
+              onBlur={() => setTtlInput(String(clampTtl(ttlInput)))}
             />
             {[30, 45, 75, 120].map((preset) => (
               <button
                 key={preset}
                 type="button"
-                className={ttlMinutes === preset ? 'active' : ''}
-                onClick={() => setTtlMinutes(preset)}
+                className={resolvedTtl === preset ? 'active' : ''}
+                onClick={() => setTtlInput(String(preset))}
               >
                 {preset}p
               </button>
@@ -264,31 +276,57 @@ function QueueAlertCard({
         />
 
         <div className="mod-action-buttons">
-          <button
-            type="button"
-            className="mod-reject-btn"
-            disabled={busy}
-            onClick={() =>
-              void onAction(alert.id, { action: 'reject', moderationNote: note })
-            }
-          >
-            <Icon name="close" size={17} />
-            Từ chối
-          </button>
+          {confirmingReject ? (
+            <>
+              <button
+                type="button"
+                className="mod-cancel-confirm-btn"
+                disabled={busy}
+                onClick={() => setConfirmingReject(false)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="mod-reject-btn is-confirming"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmingReject(false)
+                  void onAction(alert.id, { action: 'reject', moderationNote: note })
+                }}
+              >
+                <Icon name="close" size={17} />
+                Xác nhận từ chối
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="mod-reject-btn"
+              disabled={busy}
+              onClick={() => setConfirmingReject(true)}
+            >
+              <Icon name="close" size={17} />
+              Từ chối
+            </button>
+          )}
           <button
             type="button"
             className="mod-approve-btn"
             disabled={busy}
-            onClick={() =>
+            onClick={() => {
+              const finalTtl = clampTtl(ttlInput)
+              setTtlInput(String(finalTtl))
+              setConfirmingReject(false)
               void onAction(alert.id, {
                 action: 'approve',
-                ttlMinutes,
+                ttlMinutes: finalTtl,
                 moderationNote: note,
               })
-            }
+            }}
           >
             <Icon name="check" size={17} />
-            Duyệt lên bản đồ ({ttlMinutes}p)
+            Duyệt lên bản đồ ({resolvedTtl}p)
           </button>
         </div>
       </div>
@@ -311,6 +349,7 @@ function QueueClearanceCard({
   ) => Promise<void>
 }) {
   const [note, setNote] = useState('')
+  const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
   const targetAlert =
     typeof clearance.alertId === 'object' && clearance.alertId ? clearance.alertId : null
   const author =
@@ -396,28 +435,54 @@ function QueueClearanceCard({
         />
 
         <div className="mod-action-buttons">
-          <button
-            type="button"
-            className="mod-reject-btn"
-            disabled={busy}
-            onClick={() =>
-              void onAction(clearance.id, { action: 'reject', moderationNote: note })
-            }
-          >
-            <Icon name="close" size={17} />
-            Từ chối (Giữ cảnh báo)
-          </button>
-          <button
-            type="button"
-            className="mod-approve-btn"
-            disabled={busy}
-            onClick={() =>
-              void onAction(clearance.id, { action: 'approve', moderationNote: note })
-            }
-          >
-            <Icon name="check" size={17} />
-            Xác nhận hết ngập (Gỡ)
-          </button>
+          {confirmAction ? (
+            <>
+              <button
+                type="button"
+                className="mod-cancel-confirm-btn"
+                disabled={busy}
+                onClick={() => setConfirmAction(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className={confirmAction === 'reject' ? 'mod-reject-btn is-confirming' : 'mod-approve-btn'}
+                disabled={busy}
+                onClick={() => {
+                  const next = confirmAction
+                  setConfirmAction(null)
+                  void onAction(clearance.id, { action: next, moderationNote: note })
+                }}
+              >
+                <Icon name={confirmAction === 'reject' ? 'close' : 'check'} size={17} />
+                {confirmAction === 'reject'
+                  ? 'Xác nhận từ chối yêu cầu'
+                  : 'Xác nhận gỡ điểm ngập này'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="mod-reject-btn"
+                disabled={busy}
+                onClick={() => setConfirmAction('reject')}
+              >
+                <Icon name="close" size={17} />
+                Từ chối (Giữ cảnh báo)
+              </button>
+              <button
+                type="button"
+                className="mod-approve-btn"
+                disabled={busy}
+                onClick={() => setConfirmAction('approve')}
+              >
+                <Icon name="check" size={17} />
+                Xác nhận hết ngập (Gỡ)
+              </button>
+            </>
+          )}
         </div>
       </div>
     </article>
