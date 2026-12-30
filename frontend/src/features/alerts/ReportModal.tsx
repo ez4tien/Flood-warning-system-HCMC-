@@ -219,10 +219,10 @@ export default function ReportModal({
 
         {!account ? (
           <div className="report-auth-gate">
-            <span className="report-auth-icon">
-              <Icon name="shield" size={28} />
-            </span>
-            <h3>Đăng nhập để gửi báo cáo ngập</h3>
+            <div className="empty-inline-head">
+              <Icon name="shield" size={22} />
+              <h3>Đăng nhập để gửi báo cáo ngập</h3>
+            </div>
             <p>
               Hệ thống xác thực danh tính người gửi nhằm hạn chế tin giả và ghi nhận lịch sử đóng góp cộng đồng của bạn.
             </p>
@@ -355,7 +355,11 @@ export default function ReportModal({
                 onClick={() => void resolveSegmentPath()}
                 disabled={isBusy}
               >
-                <Icon name="route" size={17} />
+                {segmentLoading ? (
+                  <span className="btn-spinner is-dark" aria-hidden="true" />
+                ) : (
+                  <Icon name="route" size={17} />
+                )}
                 {segmentLoading
                   ? 'Đang dựng đoạn đường...'
                   : segmentPath.length > 1
@@ -444,27 +448,44 @@ export default function ReportModal({
                 </span>
               </div>
 
-              <div className="depth-slider-box">
+              <div
+                className="depth-slider-box"
+                style={{
+                  borderColor: `${sevMeta.color}40`,
+                }}
+              >
                 <input
                   id="depth-range-input"
+                  className="depth-range-styled"
                   type="range"
                   min={5}
                   max={80}
                   step={1}
                   value={depthCm}
                   onChange={(event) => setDepthCm(Number(event.target.value))}
-                  style={{ accentColor: sevMeta.color }}
+                  style={{
+                    background: `linear-gradient(90deg, ${sevMeta.color} 0%, ${sevMeta.color} ${((depthCm - 5) / 75) * 100}%, #dce5e0 ${((depthCm - 5) / 75) * 100}%, #dce5e0 100%)`,
+                    accentColor: sevMeta.color,
+                  }}
                 />
-                <div className="depth-scale-labels">
-                  <span>5cm</span>
-                  <span>20cm</span>
-                  <span>40cm</span>
-                  <span>60cm</span>
-                  <span>80cm</span>
+                <div className="depth-scale-labels" aria-hidden="true">
+                  <span>5cm<small>Mắt cá</small></span>
+                  <span>20cm<small>Nửa bánh</small></span>
+                  <span>40cm<small>Ngập ống pô</small></span>
+                  <span>60cm<small>Ngập yên</small></span>
+                  <span>80cm<small>Rất sâu</small></span>
                 </div>
-                <p className="depth-impact-text" style={{ color: sevMeta.textColor }}>
-                  {getDepthImpactLabel(depthCm)}
-                </p>
+                <div
+                  className="depth-impact-callout"
+                  style={{
+                    color: sevMeta.textColor,
+                    background: sevMeta.bg,
+                    borderColor: `${sevMeta.color}45`,
+                  }}
+                >
+                  <strong>{depthCm} cm</strong>
+                  <span>{getDepthImpactLabel(depthCm)}</span>
+                </div>
                 <div className="depth-presets">
                   {DEPTH_MILESTONES.map((preset) => (
                     <button
@@ -495,7 +516,11 @@ export default function ReportModal({
             {submitError && <p className="segment-error" role="alert">{submitError}</p>}
 
             <button className="submit-report" type="submit" disabled={isBusy}>
-              <Icon name="check" size={19} />
+              {isBusy ? (
+                <span className="btn-spinner" aria-hidden="true" />
+              ) : (
+                <Icon name="check" size={19} />
+              )}
               {segmentLoading
                 ? 'Đang khớp đoạn đường & gửi báo cáo...'
                 : submitting

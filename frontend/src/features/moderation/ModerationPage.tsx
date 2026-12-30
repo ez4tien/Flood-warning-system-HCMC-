@@ -63,6 +63,7 @@ function QueueAlertCard({
   const [ttlInput, setTtlInput] = useState<string>(String(defaultTtl))
   const [note, setNote] = useState('')
   const [confirmingReject, setConfirmingReject] = useState(false)
+  const [photoFailed, setPhotoFailed] = useState(false)
 
   const clampTtl = (raw: string): number => {
     const parsed = Number(raw)
@@ -225,15 +226,20 @@ function QueueAlertCard({
         </div>
 
         <div className="mod-media-col">
-          {alert.photoUrl ? (
+          {alert.photoUrl && !photoFailed ? (
             <a href={alert.photoUrl} target="_blank" rel="noreferrer" className="mod-photo-link">
-              <img src={alert.photoUrl} alt={`Ảnh báo ngập ${alert.address}`} loading="lazy" />
+              <img
+                src={alert.photoUrl}
+                alt={`Ảnh báo ngập ${alert.address}`}
+                loading="lazy"
+                onError={() => setPhotoFailed(true)}
+              />
               <span>Mở ảnh gốc</span>
             </a>
           ) : (
             <div className="mod-photo-empty">
               <Icon name="camera" size={24} />
-              <span>Không đính kèm ảnh</span>
+              <span>{photoFailed ? 'Ảnh không khả dụng hoặc đã hết hạn lưu trữ' : 'Không đính kèm ảnh'}</span>
             </div>
           )}
         </div>
@@ -350,6 +356,7 @@ function QueueClearanceCard({
 }) {
   const [note, setNote] = useState('')
   const [confirmAction, setConfirmAction] = useState<'approve' | 'reject' | null>(null)
+  const [photoFailed, setPhotoFailed] = useState(false)
   const targetAlert =
     typeof clearance.alertId === 'object' && clearance.alertId ? clearance.alertId : null
   const author =
@@ -411,15 +418,20 @@ function QueueClearanceCard({
         </div>
 
         <div className="mod-media-col">
-          {clearance.photoUrl ? (
+          {clearance.photoUrl && !photoFailed ? (
             <a href={clearance.photoUrl} target="_blank" rel="noreferrer" className="mod-photo-link">
-              <img src={clearance.photoUrl} alt="Ảnh xác nhận hết ngập" loading="lazy" />
+              <img
+                src={clearance.photoUrl}
+                alt="Ảnh xác nhận hết ngập"
+                loading="lazy"
+                onError={() => setPhotoFailed(true)}
+              />
               <span>Mở ảnh gốc</span>
             </a>
           ) : (
             <div className="mod-photo-empty">
               <Icon name="camera" size={24} />
-              <span>Không có ảnh rút nước</span>
+              <span>{photoFailed ? 'Ảnh không khả dụng hoặc đã hết hạn lưu trữ' : 'Không có ảnh rút nước'}</span>
             </div>
           )}
         </div>
@@ -634,9 +646,14 @@ export default function ModerationPage({
         {error && <p className="route-routing-error" role="alert">{error}</p>}
 
         {loading && filteredQueue.length === 0 ? (
-          <div className="empty-state-box">
-            <strong>Đang tải hàng đợi kiểm duyệt...</strong>
-            <p>Đang đồng bộ các báo cáo mới nhất từ cơ sở dữ liệu.</p>
+          <div className="skeleton-list" aria-busy="true" aria-label="Đang tải hàng đợi kiểm duyệt">
+            {[0, 1].map((idx) => (
+              <div key={idx} className="skeleton-card is-tall">
+                <span className="skeleton-line short" />
+                <span className="skeleton-line wide" />
+                <span className="skeleton-line medium" />
+              </div>
+            ))}
           </div>
         ) : filteredQueue.length === 0 ? (
           <div className="empty-state-box">

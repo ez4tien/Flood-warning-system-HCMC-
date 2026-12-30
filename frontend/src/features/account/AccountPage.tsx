@@ -17,6 +17,7 @@ type AccountPageProps = {
   refreshKey?: number
   onAuthenticate: (account: AccountProfile) => void
   onAccountUpdated: (account: AccountProfile) => void
+  onNotify?: (title: string, detail?: string, tone?: 'success' | 'error') => void
   onLogout: () => void
   onOpenModeration?: () => void
 }
@@ -46,6 +47,7 @@ export default function AccountPage({
   refreshKey = 0,
   onAuthenticate,
   onAccountUpdated,
+  onNotify,
   onLogout,
   onOpenModeration,
 }: AccountPageProps) {
@@ -151,8 +153,15 @@ export default function AccountPage({
       setCurrentPassword('')
       setNewPassword('')
       setSettingsNotice('Đã lưu cập nhật thiết lập tài khoản.')
+      onNotify?.(
+        'Đã lưu thiết lập tài khoản',
+        'Hồ sơ và danh sách khu vực theo dõi ngập đã được cập nhật.',
+        'success',
+      )
     } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : 'Không thể lưu thiết lập.')
+      const message = err instanceof Error ? err.message : 'Không thể lưu thiết lập.'
+      setSettingsError(message)
+      onNotify?.('Không thể lưu thiết lập', message, 'error')
     } finally {
       setSavingSettings(false)
     }
@@ -252,7 +261,15 @@ export default function AccountPage({
 
         <div className="account-report-list" aria-live="polite">
           {loadingReports && myAlerts.length === 0 ? (
-            <p className="account-empty-reports">Đang tải danh sách báo cáo của bạn...</p>
+            <div className="skeleton-list" aria-busy="true" aria-label="Đang tải báo cáo của bạn">
+              {[0, 1].map((idx) => (
+                <div key={idx} className="skeleton-card">
+                  <span className="skeleton-line short" />
+                  <span className="skeleton-line wide" />
+                  <span className="skeleton-line medium" />
+                </div>
+              ))}
+            </div>
           ) : filteredAlerts.length > 0 ? (
             filteredAlerts.map((report) => {
               const statusInfo = alertStatusMeta[report.status]
@@ -398,7 +415,11 @@ export default function AccountPage({
           {settingsNotice && <p className="auth-message success" role="status">{settingsNotice}</p>}
 
           <button type="submit" className="primary-button" disabled={savingSettings}>
-            <Icon name="check" size={18} />
+            {savingSettings ? (
+              <span className="btn-spinner" aria-hidden="true" />
+            ) : (
+              <Icon name="check" size={18} />
+            )}
             {savingSettings ? 'Đang lưu thay đổi...' : 'Lưu thiết lập'}
           </button>
         </form>

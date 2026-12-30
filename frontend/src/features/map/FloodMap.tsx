@@ -11,6 +11,7 @@ type FloodMapProps = {
   userLocation?: Coordinate | null
   focusTarget?: MapFocus
   layerStyle: MapLayerStyle
+  visible?: boolean
   onSelectAlert: (alert: FloodAlert) => void
 }
 
@@ -20,6 +21,7 @@ export default function FloodMap({
   userLocation,
   focusTarget,
   layerStyle,
+  visible = true,
   onSelectAlert,
 }: FloodMapProps) {
   const selectedAlert = alerts.find((alert) => alert.id === selectedAlertId)
@@ -40,6 +42,7 @@ export default function FloodMap({
       zoom={14}
       focus={resolvedFocus}
       layerStyle={layerStyle}
+      visible={visible}
     >
       {userLocation && (
         <>

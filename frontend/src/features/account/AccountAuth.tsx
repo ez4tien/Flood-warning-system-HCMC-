@@ -89,13 +89,15 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
         </header>
 
         <div className="auth-card">
-          <div className="auth-emblem" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <path d="M16 3 26 7v7c0 7-4.3 12.1-10 15-5.7-2.9-10-8-10-15V7l10-4Z" />
-              <path d="M10 17h12M16 11v12" />
-            </svg>
+          <div className="auth-card-head">
+            <span className="auth-emblem-inline" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M16 3 26 7v7c0 7-4.3 12.1-10 15-5.7-2.9-10-8-10-15V7l10-4Z" />
+                <path d="M10 17h12M16 11v12" />
+              </svg>
+            </span>
+            <h2>{mode === 'login' ? 'Chào mừng bạn trở lại' : 'Đăng ký thành viên mới'}</h2>
           </div>
-          <h2>{mode === 'login' ? 'Chào mừng bạn trở lại' : 'Đăng ký thành viên mới'}</h2>
           <p className="auth-subtitle">{subtitle}</p>
 
           {mode === 'login' ? (
@@ -127,6 +129,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
               </label>
 
               <button className="auth-submit" type="submit" disabled={submitting}>
+                {submitting && <span className="btn-spinner" aria-hidden="true" />}
                 {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
               </button>
 
@@ -194,6 +197,7 @@ export default function AccountAuth({ onAuthenticate }: AccountAuthProps) {
               </label>
 
               <button className="auth-submit" type="submit" disabled={submitting}>
+                {submitting && <span className="btn-spinner" aria-hidden="true" />}
                 {submitting ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}
               </button>
 

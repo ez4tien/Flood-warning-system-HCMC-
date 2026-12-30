@@ -1,25 +1,29 @@
 import type { ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, useMap } from 'react-leaflet'
 import type { LatLngExpression } from 'leaflet'
 
 export type MapLayerStyle = 'standard' | 'light' | 'satellite'
 
+const OSM_FALLBACK_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+
 export const MAP_LAYER_CONFIGS: Record<
   MapLayerStyle,
-  { label: string; url: string; attribution: string; tileClassName?: string }
+  { label: string; url: string; attribution: string; subdomains?: string; tileClassName?: string }
 > = {
   standard: {
-    label: 'Bản đồ chuẩn OSM',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    label: 'Bản đồ chuẩn (Voyager)',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    subdomains: 'abcd',
     attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
   },
   light: {
     label: 'Nền sáng tương phản',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    url: OSM_FALLBACK_URL,
+    attribution: OSM_ATTRIBUTION,
     tileClassName: 'osm-tile-high-contrast-light',
   },
   satellite: {
@@ -44,21 +48,46 @@ type OpenStreetMapViewProps = {
   fitPoints?: [number, number][]
   layerStyle?: MapLayerStyle
   scrollWheelZoom?: boolean
+  visible?: boolean
 }
 
-function MapViewport({ focus, fitPoints }: Pick<OpenStreetMapViewProps, 'focus' | 'fitPoints'>) {
+function MapViewport({
+  focus,
+  fitPoints,
+  visible = true,
+}: Pick<OpenStreetMapViewProps, 'focus' | 'fitPoints' | 'visible'>) {
   const map = useMap()
   const [focusLat, focusLng] = focus?.position ?? [0, 0]
 
   useEffect(() => {
+    const syncSize = () => {
+      map.invalidateSize({ animate: false })
+    }
+
+    const rafId = window.requestAnimationFrame(syncSize)
+    const timerId = window.setTimeout(syncSize, 160)
+
     const container = map.getContainer()
-    if (!container || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
+    let observer: ResizeObserver | null = null
+    if (container && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(syncSize)
+      observer.observe(container)
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.clearTimeout(timerId)
+      observer?.disconnect()
+    }
+  }, [map])
+
+  useEffect(() => {
+    if (!visible) return
+    const rafId = window.requestAnimationFrame(() => {
       map.invalidateSize({ animate: false })
     })
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [map])
+    return () => window.cancelAnimationFrame(rafId)
+  }, [map, visible])
 
   useEffect(() => {
     if (fitPoints && fitPoints.length > 1) {
@@ -85,12 +114,22 @@ export default function OpenStreetMapView({
   fitPoints,
   layerStyle = 'standard',
   scrollWheelZoom = true,
+  visible = true,
 }: OpenStreetMapViewProps) {
+  const [useOsmFallback, setUseOsmFallback] = useState(false)
+
+  useEffect(() => {
+    setUseOsmFallback(false)
+  }, [layerStyle])
+
   const tile = MAP_LAYER_CONFIGS[layerStyle] ?? MAP_LAYER_CONFIGS.standard
+  const activeUrl = useOsmFallback ? OSM_FALLBACK_URL : tile.url
+  const activeAttribution = useOsmFallback ? OSM_ATTRIBUTION : tile.attribution
 
   return (
     <MapContainer
       className={className}
+      style={{ width: '100%', height: '100%' }}
       center={center}
       zoom={zoom}
       zoomControl={false}
@@ -98,12 +137,20 @@ export default function OpenStreetMapView({
       attributionControl
     >
       <TileLayer
-        key={layerStyle}
-        url={tile.url}
-        attribution={tile.attribution}
-        className={tile.tileClassName}
+        key={`${layerStyle}-${useOsmFallback ? 'osm' : 'primary'}`}
+        url={activeUrl}
+        subdomains={useOsmFallback ? 'abc' : tile.subdomains ?? 'abc'}
+        attribution={activeAttribution}
+        className={useOsmFallback ? undefined : tile.tileClassName}
+        eventHandlers={{
+          tileerror: () => {
+            if (!useOsmFallback && tile.url !== OSM_FALLBACK_URL) {
+              setUseOsmFallback(true)
+            }
+          },
+        }}
       />
-      <MapViewport focus={focus} fitPoints={fitPoints} />
+      <MapViewport focus={focus} fitPoints={fitPoints} visible={visible} />
       {children}
     </MapContainer>
   )

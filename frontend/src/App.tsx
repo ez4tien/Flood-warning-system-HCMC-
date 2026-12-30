@@ -58,9 +58,14 @@ export default function App() {
 
   const [pendingQueueCount, setPendingQueueCount] = useState(0)
   const [myReportsRefreshKey, setMyReportsRefreshKey] = useState(0)
+  const [requestedAlertsSubTab, setRequestedAlertsSubTab] = useState<{
+    tab: 'active' | 'history'
+    nonce: number
+  } | null>(null)
   const [toast, setToast] = useState<{
     title: string
     detail?: string
+    tone?: 'success' | 'error'
     actionLabel?: string
     onAction?: () => void
   } | null>(null)
@@ -70,10 +75,12 @@ export default function App() {
       title: string,
       detail?: string,
       action?: { label: string; onClick: () => void },
+      tone: 'success' | 'error' = 'success',
     ) => {
       setToast({
         title,
         detail,
+        tone,
         actionLabel: action?.label,
         onAction: action?.onClick,
       })
@@ -530,6 +537,16 @@ export default function App() {
                       Thử kết nối lại
                     </button>
                   </div>
+                ) : alertsLoading && visibleAlerts.length === 0 ? (
+                  <div className="skeleton-list" aria-busy="true" aria-label="Đang tải danh sách điểm ngập">
+                    {[0, 1, 2].map((idx) => (
+                      <div key={idx} className="skeleton-card">
+                        <span className="skeleton-line short" />
+                        <span className="skeleton-line wide" />
+                        <span className="skeleton-line medium" />
+                      </div>
+                    ))}
+                  </div>
                 ) : visibleAlerts.length > 0 ? (
                   visibleAlerts.map((alert) => (
                     <AlertCard
@@ -540,15 +557,54 @@ export default function App() {
                       onClick={() => handleSelectAlertFromMap(alert)}
                     />
                   ))
+                ) : activeAlerts.length === 0 ? (
+                  <div className="safe-empty-state">
+                    <div className="safe-empty-head">
+                      <Icon name="check" size={18} />
+                      <strong>TP.HCM hiện chưa ghi nhận điểm ngập</strong>
+                    </div>
+                    <p>
+                      Giao thông các tuyến chính đang thông thoáng. Bạn có thể xem lại lịch sử ngập gần đây hoặc gửi báo cáo ngay nếu gặp điểm ngập mới.
+                    </p>
+                    <div className="safe-empty-actions">
+                      <button
+                        type="button"
+                        className="safe-action-secondary"
+                        onClick={() => {
+                          setRequestedAlertsSubTab({ tab: 'history', nonce: Date.now() })
+                          setTab('alerts')
+                        }}
+                      >
+                        Xem lịch sử ngập
+                      </button>
+                      <button
+                        type="button"
+                        className="safe-action-primary"
+                        onClick={() => {
+                          setReportOpen(true)
+                          acquireGps(false)
+                        }}
+                      >
+                        Báo ngập mới
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <div className="panel-empty-msg">
                     <p>
-                      {alertsLoading
-                        ? 'Đang đồng bộ dữ liệu bản đồ TP.HCM...'
-                        : onlyFollowedOnMap
-                          ? 'Chưa có điểm ngập nào trong các quận bạn đang theo dõi.'
-                          : 'Không có tuyến đường nào đang ngập ở bộ lọc này.'}
+                      {onlyFollowedOnMap
+                        ? 'Chưa có điểm ngập nào trong các quận bạn đang theo dõi.'
+                        : 'Không có tuyến đường nào đang ngập ở bộ lọc này.'}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveFilter('all')
+                        setOnlyFollowedOnMap(false)
+                      }}
+                    >
+                      Đặt lại bộ lọc
+                    </button>
                   </div>
                 )}
               </div>
@@ -561,6 +617,7 @@ export default function App() {
                 userLocation={userCoordinates}
                 focusTarget={mapFocus}
                 layerStyle={layerStyle}
+                visible={tab === 'map'}
                 onSelectAlert={handleSelectAlertFromMap}
               />
               <div className="map-shade" />
@@ -671,9 +728,15 @@ export default function App() {
         <div className="tab-pane" hidden={tab !== 'alerts'}>
           <AlertsPage
             activeAlerts={activeAlerts}
+            initialLoading={alertsLoading}
             followedDistricts={followedDistricts}
+            requestedSubTab={requestedAlertsSubTab}
             onSelectAlert={(alert) => setDetailAlert(alert)}
             onRefreshActive={fetchActiveAlerts}
+            onOpenReport={() => {
+              setReportOpen(true)
+              acquireGps(false)
+            }}
           />
         </div>
 
@@ -682,6 +745,7 @@ export default function App() {
             activeAlerts={activeAlerts}
             userLocation={userCoordinates}
             gpsLoading={gpsSnapshot.loading}
+            visible={tab === 'route'}
             onRequestGps={() => acquireGps(false, true)}
             onSelectAlert={(alert) => setDetailAlert(alert)}
           />
@@ -703,6 +767,7 @@ export default function App() {
             refreshKey={myReportsRefreshKey}
             onAuthenticate={handleAuthenticated}
             onAccountUpdated={(account) => setAccountSession(account)}
+            onNotify={(title, detail, tone) => showToast(title, detail, undefined, tone)}
             onLogout={handleLogout}
             onOpenModeration={isModerator ? () => setTab('moderation') : undefined}
           />
@@ -752,16 +817,30 @@ export default function App() {
       />
 
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div
+          className={`toast ${toast.tone === 'error' ? 'tone-error' : ''}`}
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
           <div className="toast-copy">
             <b>{toast.title}</b>
             {toast.detail && <span>{toast.detail}</span>}
           </div>
-          {toast.actionLabel && toast.onAction && (
-            <button type="button" className="toast-action-btn" onClick={toast.onAction}>
-              {toast.actionLabel}
+          <div className="toast-actions">
+            {toast.actionLabel && toast.onAction && (
+              <button type="button" className="toast-action-btn" onClick={toast.onAction}>
+                {toast.actionLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              className="toast-close-btn"
+              onClick={() => setToast(null)}
+              aria-label="Đóng thông báo"
+            >
+              <Icon name="close" size={16} />
             </button>
-          )}
+          </div>
         </div>
       )}
     </div>

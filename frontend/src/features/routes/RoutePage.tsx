@@ -18,6 +18,7 @@ type RoutePageProps = {
   activeAlerts: FloodAlert[]
   userLocation?: Coordinate | null
   gpsLoading?: boolean
+  visible?: boolean
   onRequestGps: () => void
   onSelectAlert?: (alert: FloodAlert) => void
 }
@@ -27,12 +28,14 @@ function RouteMap({
   selectedRoute,
   activeAlerts,
   nearbyAlerts,
+  visible = true,
   onSelectAlert,
 }: {
   options: RouteOption[]
   selectedRoute: RouteOption
   activeAlerts: FloodAlert[]
   nearbyAlerts: FloodAlert[]
+  visible?: boolean
   onSelectAlert?: (alert: FloodAlert) => void
 }) {
   const fitPoints = useMemo(
@@ -60,6 +63,7 @@ function RouteMap({
         center={[start.lat, start.lng]}
         zoom={14}
         fitPoints={fitPoints}
+        visible={visible}
       >
         {nearbyAlerts.map((alert) => (
           <Polyline
@@ -207,6 +211,7 @@ export default function RoutePage({
   activeAlerts,
   userLocation,
   gpsLoading = false,
+  visible = true,
   onRequestGps,
   onSelectAlert,
 }: RoutePageProps) {
@@ -496,7 +501,11 @@ export default function RoutePage({
               </div>
 
               <button className="primary-button" type="submit" disabled={isRouting}>
-                <Icon name="route" size={18} />
+                {isRouting ? (
+                  <span className="btn-spinner" aria-hidden="true" />
+                ) : (
+                  <Icon name="route" size={18} />
+                )}
                 {isRouting ? 'Đang phân tích tuyến né ngập...' : 'Tính tuyến và tránh điểm ngập'}
               </button>
             </form>
@@ -576,14 +585,15 @@ export default function RoutePage({
                 selectedRoute={selectedRoute}
                 activeAlerts={activeAlerts}
                 nearbyAlerts={nearbyAlerts}
+                visible={visible}
                 onSelectAlert={onSelectAlert}
               />
             ) : (
               <div className="route-empty">
-                <span>
-                  <Icon name="route" size={30} />
-                </span>
-                <h2>Đối chiếu lộ trình né ngập thời gian thực</h2>
+                <div className="empty-inline-head">
+                  <Icon name="route" size={22} />
+                  <h2>Đối chiếu lộ trình né ngập thời gian thực</h2>
+                </div>
                 <p>
                   Nhập điểm đi & điểm đến bất kỳ tại TP.HCM hoặc chọn nhanh gợi ý tuyến Bình Thạnh để hệ thống né toàn bộ các tuyến đang ngập sâu.
                 </p>

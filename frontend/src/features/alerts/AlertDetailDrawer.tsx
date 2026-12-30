@@ -39,6 +39,8 @@ export default function AlertDetailDrawer({
   const [clearancePreview, setClearancePreview] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [photoLoaded, setPhotoLoaded] = useState(false)
+  const [photoFailed, setPhotoFailed] = useState(false)
 
   useAccessibleDialog(Boolean(alert), drawerRef, onClose)
 
@@ -48,7 +50,9 @@ export default function AlertDetailDrawer({
     setClearanceFile(null)
     setClearancePreview(null)
     setError('')
-  }, [alert?.id])
+    setPhotoLoaded(false)
+    setPhotoFailed(false)
+  }, [alert?.id, alert?.photoUrl])
 
   useEffect(() => {
     return () => {
@@ -142,19 +146,54 @@ export default function AlertDetailDrawer({
             </p>
           )}
 
-          <p className="detail-impact-banner" style={{ borderColor: sev.color }}>
+          <p
+            className="detail-impact-banner"
+            style={{
+              color: sev.textColor,
+              background: sev.bg,
+              borderColor: `${sev.color}40`,
+            }}
+          >
             {getDepthImpactLabel(alert.depthCm)}
           </p>
 
-          {alert.photoUrl ? (
+          {alert.status === 'active' && (
+            <div className={`detail-ttl-banner ${countdown.expired ? 'is-expired' : ''}`}>
+              <Icon name="clock" size={18} />
+              <div>
+                <span>Thời gian hiệu lực còn lại trước khi tự gỡ</span>
+                <strong>{countdown.text}</strong>
+              </div>
+            </div>
+          )}
+
+          {alert.photoUrl && !photoFailed ? (
             <figure className="detail-photo-frame">
-              <img src={alert.photoUrl} alt={`Hiện trường ngập tại ${alert.address}`} loading="lazy" />
-              <figcaption>Ảnh hiện trường từ cộng đồng</figcaption>
+              <div className={`detail-photo-stage ${photoLoaded ? 'is-loaded' : 'is-loading'}`}>
+                {!photoLoaded && <div className="detail-photo-shimmer" aria-hidden="true" />}
+                <img
+                  src={alert.photoUrl}
+                  alt={`Hiện trường ngập tại ${alert.address}`}
+                  loading="lazy"
+                  onLoad={() => setPhotoLoaded(true)}
+                  onError={() => setPhotoFailed(true)}
+                />
+              </div>
+              <figcaption>
+                <span>Ảnh hiện trường từ cộng đồng</span>
+                <a href={alert.photoUrl} target="_blank" rel="noreferrer">
+                  Mở ảnh gốc
+                </a>
+              </figcaption>
             </figure>
           ) : (
             <div className="detail-no-photo">
               <Icon name="camera" size={20} />
-              <span>Báo cáo này không đính kèm ảnh (hoặc ảnh đã tự động dọn sau thời hạn lưu trữ).</span>
+              <span>
+                {photoFailed
+                  ? 'Không thể tải ảnh hiện trường lúc này (hoặc ảnh đã được hệ thống tự động dọn).'
+                  : 'Báo cáo này không đính kèm ảnh (hoặc ảnh đã tự động dọn sau thời hạn lưu trữ).'}
+              </span>
             </div>
           )}
 
@@ -274,7 +313,11 @@ export default function AlertDetailDrawer({
               {error && <p className="segment-error" role="alert">{error}</p>}
 
               <button type="submit" className="primary-button" disabled={submitting}>
-                <Icon name="check" size={18} />
+                {submitting ? (
+                  <span className="btn-spinner" aria-hidden="true" />
+                ) : (
+                  <Icon name="check" size={18} />
+                )}
                 {submitting ? 'Đang gửi xác nhận...' : 'Gửi báo cáo đã hết ngập'}
               </button>
             </form>

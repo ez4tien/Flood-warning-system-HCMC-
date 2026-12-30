@@ -7,16 +7,22 @@ import type { FloodAlert, Severity } from './alert-data'
 
 type AlertsPageProps = {
   activeAlerts: FloodAlert[]
+  initialLoading?: boolean
   followedDistricts?: string[]
+  requestedSubTab?: { tab: 'active' | 'history'; nonce: number } | null
   onSelectAlert: (alert: FloodAlert) => void
   onRefreshActive: () => Promise<void>
+  onOpenReport?: () => void
 }
 
 export default function AlertsPage({
   activeAlerts,
+  initialLoading = false,
   followedDistricts = [],
+  requestedSubTab = null,
   onSelectAlert,
   onRefreshActive,
+  onOpenReport,
 }: AlertsPageProps) {
   const [subTab, setSubTab] = useState<'active' | 'history'>('active')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
@@ -27,6 +33,12 @@ export default function AlertsPage({
   const [remoteResults, setRemoteResults] = useState<FloodAlert[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (requestedSubTab) {
+      setSubTab(requestedSubTab.tab)
+    }
+  }, [requestedSubTab])
 
   useEffect(() => {
     if (followedDistricts.length === 0) {
@@ -125,6 +137,9 @@ export default function AlertsPage({
         : 0,
     [activeAlerts, followedDistricts],
   )
+
+  const hasFiltersApplied = Boolean(debouncedSearch) || severityFilter !== 'all' || onlyFollowed
+  const isListLoading = loading || (subTab === 'active' && initialLoading)
 
   const handleManualRefresh = async () => {
     setLoading(true)
@@ -256,12 +271,22 @@ export default function AlertsPage({
 
         <div className="section-title">
           <h2>{subTab === 'active' ? 'Các tuyến đang ngập' : 'Lịch sử đã rút nước & hết hạn'}</h2>
-          <span>{loading ? 'Đang tải...' : `${displayedAlerts.length} kết quả`}</span>
+          <span>{isListLoading ? 'Đang tải...' : `${displayedAlerts.length} kết quả`}</span>
         </div>
 
         {error && <p className="route-routing-error" role="alert">{error}</p>}
 
-        {displayedAlerts.length > 0 ? (
+        {isListLoading && displayedAlerts.length === 0 ? (
+          <div className="skeleton-list" aria-busy="true" aria-label="Đang tải danh sách cảnh báo">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="skeleton-card">
+                <span className="skeleton-line short" />
+                <span className="skeleton-line wide" />
+                <span className="skeleton-line medium" />
+              </div>
+            ))}
+          </div>
+        ) : displayedAlerts.length > 0 ? (
           <div className="page-alert-list">
             {displayedAlerts.map((alert) => (
               <AlertCard
@@ -272,24 +297,65 @@ export default function AlertsPage({
               />
             ))}
           </div>
+        ) : subTab === 'active' && !hasFiltersApplied ? (
+          <div className="safe-empty-state is-page">
+            <div className="safe-empty-head">
+              <Icon name="check" size={18} />
+              <strong>Hiện không có tuyến đường nào đang ngập</strong>
+            </div>
+            <p>
+              Các tuyến đường tại TP.HCM hiện đang lưu thông bình thường. Khi Kiểm duyệt viên xác nhận báo cáo mới từ cộng đồng, điểm ngập sẽ hiển thị trực tiếp tại đây.
+            </p>
+            <div className="safe-empty-actions">
+              <button
+                type="button"
+                className="safe-action-secondary"
+                onClick={() => setSubTab('history')}
+              >
+                Xem lịch sử ngập ({historyAlerts.length})
+              </button>
+              {onOpenReport && (
+                <button
+                  type="button"
+                  className="safe-action-primary"
+                  onClick={onOpenReport}
+                >
+                  Báo ngập mới
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <div className="empty-state-box">
             <strong>
-              {loading
-                ? 'Đang tải dữ liệu cảnh báo...'
-                : onlyFollowed
-                  ? 'Không có điểm ngập nào trong các quận bạn đang theo dõi'
-                  : debouncedSearch
-                    ? `Không tìm thấy kết quả cho "${debouncedSearch}"`
-                    : subTab === 'active'
-                      ? 'Hiện chưa có tuyến đường nào đang ngập'
-                      : 'Chưa có bản ghi lịch sử ngập'}
+              {onlyFollowed
+                ? 'Không có điểm ngập nào trong các quận bạn đang theo dõi'
+                : debouncedSearch
+                  ? `Không tìm thấy kết quả cho "${debouncedSearch}"`
+                  : subTab === 'active'
+                    ? 'Không có điểm ngập nào khớp bộ lọc mức độ này'
+                    : 'Chưa có bản ghi lịch sử ngập'}
             </strong>
             <p>
-              {subTab === 'active'
-                ? 'Khi Kiểm duyệt viên xác nhận báo cáo mới từ cộng đồng, điểm ngập sẽ hiển thị trực tiếp tại đây.'
-                : 'Các điểm ngập sau khi hết thời hạn TTL hoặc được xác nhận đã rút nước sẽ lưu tại mục này.'}
+              {hasFiltersApplied
+                ? 'Hãy thử xóa từ khóa tìm kiếm hoặc đặt lại bộ lọc để xem toàn bộ danh sách.'
+                : 'Các điểm ngập sau khi hết thời hạn tự gỡ hoặc được xác nhận đã rút nước sẽ lưu tại mục này.'}
             </p>
+            {hasFiltersApplied && (
+              <div className="safe-empty-actions">
+                <button
+                  type="button"
+                  className="safe-action-secondary"
+                  onClick={() => {
+                    setSearchInput('')
+                    setSeverityFilter('all')
+                    setOnlyFollowed(false)
+                  }}
+                >
+                  Đặt lại bộ lọc
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
