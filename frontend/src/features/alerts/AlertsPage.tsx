@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Icon from '../../components/Icon'
 import { alertsApi } from '../../services/api'
 import AlertCard from './AlertCard'
-import { matchesFollowedDistricts, severityMeta } from './alert-data'
+import { matchesFollowedDistricts, prioritizeFloods, severityMeta } from './alert-data'
 import type { FloodAlert, Severity } from './alert-data'
 
 type AlertsPageProps = {
   activeAlerts: FloodAlert[]
+  syncLabel: string
+  syncFailed: boolean
   initialLoading?: boolean
   followedDistricts?: string[]
   requestedSubTab?: { tab: 'active' | 'history'; nonce: number } | null
@@ -17,6 +19,7 @@ type AlertsPageProps = {
 
 export default function AlertsPage({
   activeAlerts,
+  syncLabel, syncFailed,
   initialLoading = false,
   followedDistricts = [],
   requestedSubTab = null,
@@ -116,13 +119,7 @@ export default function AlertsPage({
       ? base.filter((item) => matchesFollowedDistricts(item, followedDistricts))
       : base
 
-    if (followedDistricts.length === 0 || subTab !== 'active') return filtered
-
-    return [...filtered].sort((a, b) => {
-      const aMatch = matchesFollowedDistricts(a, followedDistricts) ? 1 : 0
-      const bMatch = matchesFollowedDistricts(b, followedDistricts) ? 1 : 0
-      return bMatch - aMatch
-    })
+    return subTab === 'active' ? prioritizeFloods(filtered, followedDistricts) : filtered
   }, [activeAlerts, followedDistricts, historyAlerts, onlyFollowed, remoteResults, subTab])
 
   const criticalActiveCount = useMemo(
@@ -162,11 +159,11 @@ export default function AlertsPage({
   }
 
   return (
-    <section className="app-page">
+    <section className="app-page alerts-page">
       <div className="page-container">
         <header className="page-header">
           <div>
-            <p>Cập nhật trực tiếp toàn thành phố</p>
+            <p>{syncLabel}</p>
             <h1>Tuyến đường ngập</h1>
           </div>
           <button
@@ -183,11 +180,11 @@ export default function AlertsPage({
         <div className="summary-strip summary-strip-3">
           <div>
             <span>Đang ngập</span>
-            <strong>{activeAlerts.length} tuyến</strong>
+            <strong>{syncFailed || initialLoading ? '—' : activeAlerts.length} tuyến</strong>
           </div>
           <div>
             <span>Ngập nguy hiểm</span>
-            <strong className="danger">{criticalActiveCount} điểm</strong>
+            <strong className="danger">{syncFailed || initialLoading ? '—' : criticalActiveCount} điểm</strong>
           </div>
           <div>
             <span>Lịch sử đã gỡ</span>
@@ -203,7 +200,7 @@ export default function AlertsPage({
             className={subTab === 'active' ? 'active' : ''}
             onClick={() => setSubTab('active')}
           >
-            Đang ngập <span>{activeAlerts.length}</span>
+            Đang ngập <span>{syncFailed || initialLoading ? '—' : activeAlerts.length}</span>
           </button>
           <button
             type="button"
@@ -221,7 +218,7 @@ export default function AlertsPage({
           <input
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Tìm tên đường, giao lộ, quận hoặc ghi chú..."
+            placeholder="Tìm đường, quận hoặc ghi chú"
             aria-label="Tìm kiếm tuyến đường ngập"
           />
           {searchInput && (
@@ -271,12 +268,16 @@ export default function AlertsPage({
 
         <div className="section-title">
           <h2>{subTab === 'active' ? 'Các tuyến đang ngập' : 'Lịch sử đã rút nước & hết hạn'}</h2>
-          <span>{isListLoading ? 'Đang tải...' : `${displayedAlerts.length} kết quả`}</span>
+          <span>{syncFailed && subTab === 'active' ? 'Chưa cập nhật' : isListLoading ? 'Đang tải...' : `${displayedAlerts.length} kết quả`}</span>
         </div>
 
         {error && <p className="route-routing-error" role="alert">{error}</p>}
 
-        {isListLoading && displayedAlerts.length === 0 ? (
+        {syncFailed && subTab === 'active' ? (
+          <div role="alert" className="route-routing-error">
+            Không tải được cảnh báo. <button type="button" className="underline" onClick={() => void onRefreshActive()}>Thử lại</button>
+          </div>
+        ) : error ? null : isListLoading && displayedAlerts.length === 0 ? (
           <div className="skeleton-list" aria-busy="true" aria-label="Đang tải danh sách cảnh báo">
             {[0, 1, 2].map((idx) => (
               <div key={idx} className="skeleton-card">
@@ -301,10 +302,10 @@ export default function AlertsPage({
           <div className="safe-empty-state is-page">
             <div className="safe-empty-head">
               <Icon name="check" size={18} />
-              <strong>Hiện không có tuyến đường nào đang ngập</strong>
+              <strong>Chưa có báo cáo ngập được xác minh</strong>
             </div>
             <p>
-              Các tuyến đường tại TP.HCM hiện đang lưu thông bình thường. Khi Kiểm duyệt viên xác nhận báo cáo mới từ cộng đồng, điểm ngập sẽ hiển thị trực tiếp tại đây.
+              Khi Kiểm duyệt viên xác nhận báo cáo mới từ cộng đồng, điểm ngập sẽ hiển thị trực tiếp tại đây.
             </p>
             <div className="safe-empty-actions">
               <button

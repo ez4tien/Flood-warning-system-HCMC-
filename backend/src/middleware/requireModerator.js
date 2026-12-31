@@ -3,9 +3,9 @@ export function requireModerator(req, res, next) {
     return res.status(401).json({ error: 'Vui lòng đăng nhập để tiếp tục.' })
   }
 
-  if (req.user.role !== 'moderator') {
+  if (!['moderator', 'admin'].includes(req.user.role)) {
     return res.status(403).json({
-      error: 'Chỉ tài khoản Điều phối viên (Moderator) mới có quyền truy cập chức năng này.',
+      error: 'Cần quyền kiểm duyệt viên hoặc quản trị viên.',
     })
   }
 

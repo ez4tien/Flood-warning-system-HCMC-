@@ -7,7 +7,7 @@ import AlertDetailDrawer from './features/alerts/AlertDetailDrawer'
 import AlertsPage from './features/alerts/AlertsPage'
 import ReportModal from './features/alerts/ReportModal'
 import type { GpsSnapshot } from './features/alerts/ReportModal'
-import { matchesFollowedDistricts, severityMeta } from './features/alerts/alert-data'
+import { matchesFollowedDistricts, prioritizeFloods, severityMeta } from './features/alerts/alert-data'
 import type { Coordinate, FloodAlert, Severity } from './features/alerts/alert-data'
 import FloodMap from './features/map/FloodMap'
 import { MAP_LAYER_CONFIGS } from './features/map/OpenStreetMapView'
@@ -33,6 +33,9 @@ export default function App() {
 
   const [tab, setTab] = useState<Tab>('map')
   const [accountSession, setAccountSession] = useState<AccountProfile | null>(null)
+  const [perspective, setPerspective] = useState('admin')
+  const isAdmin = accountSession?.role === 'admin'
+  const isModerator = accountSession?.role === 'moderator' || (isAdmin && perspective !== 'user')
   const [authReady, setAuthReady] = useState(false)
   const [pendingAuthIntent, setPendingAuthIntent] = useState<PendingAuthIntent>(null)
 
@@ -44,7 +47,10 @@ export default function App() {
 
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null)
   const [detailAlert, setDetailAlert] = useState<FloodAlert | null>(null)
+  const [avoidTarget, setAvoidTarget] = useState<FloodAlert | null>(null)
+  const [routeSession, setRouteSession] = useState(0)
   const [panelOpen, setPanelOpen] = useState(true)
+  const [overviewRequest, setOverviewRequest] = useState(0)
   const [reportOpen, setReportOpen] = useState(false)
 
   const [layerStyle, setLayerStyle] = useState<MapLayerStyle>('standard')
@@ -94,22 +100,32 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  const [updatedAt, setUpdatedAt] = useState('')
+  const requestId = useRef(0)
+  const syncLabel = alertsLoading ? 'Đang tải cảnh báo…' : alertsError
+    ? 'Chưa cập nhật được' + (updatedAt ? ' · Lần cuối ' + updatedAt : '')
+    : 'Cập nhật lúc ' + updatedAt
   const fetchActiveAlerts = useCallback(async () => {
+    const id = ++requestId.current
     try {
       const res = await alertsApi.list({ status: 'active' })
+      if (id !== requestId.current) return
+      setUpdatedAt(new Date().toLocaleTimeString('vi-VN'))
       setActiveAlerts(res.alerts)
       setAlertsError('')
       setDetailAlert((current) => {
         if (!current) return null
         if (current.status !== 'active') return current
-        return res.alerts.find((item) => item.id === current.id) ?? null
+        // Keep the open detail readable when a refresh removes this item.
+        return res.alerts.find((item) => item.id === current.id) ?? current
       })
     } catch (err) {
+      if (id !== requestId.current) return
       setAlertsError(
         err instanceof Error ? err.message : 'Không thể kết nối máy chủ cảnh báo.',
       )
     } finally {
-      setAlertsLoading(false)
+      if (id === requestId.current) setAlertsLoading(false)
     }
   }, [])
 
@@ -136,7 +152,7 @@ export default function App() {
 
   // Đồng bộ số lượng hàng đợi kiểm duyệt nếu tài khoản là Moderator
   const refreshModerationCount = useCallback(async () => {
-    if (accountSession?.role !== 'moderator') {
+    if (!isModerator) {
       setPendingQueueCount(0)
       return
     }
@@ -146,7 +162,7 @@ export default function App() {
     } catch {
       // Ignore silent badge refresh error
     }
-  }, [accountSession?.role])
+  }, [isModerator])
 
   // Tải danh sách điểm ngập & số hàng đợi kiểm duyệt định kỳ mỗi 45 giây + khi quay lại tab
   useEffect(() => {
@@ -199,13 +215,22 @@ export default function App() {
         ? bySeverity.filter((alert) => matchesFollowedDistricts(alert, followedDistricts))
         : bySeverity
 
-    if (followedDistricts.length === 0) return filtered
-    return [...filtered].sort((a, b) => {
-      const aMatch = matchesFollowedDistricts(a, followedDistricts) ? 1 : 0
-      const bMatch = matchesFollowedDistricts(b, followedDistricts) ? 1 : 0
-      return bMatch - aMatch
-    })
+    return prioritizeFloods(filtered, followedDistricts)
   }, [activeAlerts, activeFilter, followedDistricts, onlyFollowedOnMap])
+  const mapFilter = [
+    activeFilter === 'all' ? '' : severityMeta[activeFilter].label,
+    onlyFollowedOnMap ? 'Đang theo dõi' : '',
+  ].filter(Boolean).join(' · ')
+  const mapSummary = mapFilter
+    ? `${mapFilter} · ${visibleAlerts.length}/${activeAlerts.length} điểm`
+    : `${activeAlerts.length} điểm ngập`
+  const clearMapFilters = () => {
+    setActiveFilter('all')
+    setOnlyFollowedOnMap(false)
+    setSelectedAlertId(null)
+    setMapFocus(undefined)
+    setOverviewRequest(value => value + 1)
+  }
 
   const acquireGps = useCallback(
     (flyMapToUser: boolean, notifyOnError = flyMapToUser) => {
@@ -261,6 +286,8 @@ export default function App() {
   )
 
   const handleOpenAlertOnMap = useCallback((alert: FloodAlert) => {
+    setActiveFilter('all')
+    setOnlyFollowedOnMap(false)
     setSelectedAlertId(alert.id)
     setMapFocus({
       id: `focus-${alert.id}-${Date.now()}`,
@@ -302,6 +329,7 @@ export default function App() {
   )
 
   const handleLogout = () => {
+    setPerspective('admin')
     clearAuthToken()
     setAccountSession(null)
     setPendingAuthIntent(null)
@@ -311,7 +339,21 @@ export default function App() {
     showToast('Đã đăng xuất tài khoản')
   }
 
-  const isModerator = accountSession?.role === 'moderator'
+  const perspectiveControl = isAdmin && (
+    <label className="admin-perspective">
+      Góc nhìn Admin
+      <select value={perspective} onChange={(event) => {
+        const next = event.target.value
+        setPerspective(next)
+        if (next === 'moderator') setTab('moderation')
+        if (next === 'user' && tab === 'moderation') setTab('map')
+      }}>
+        <option value="admin">Admin (Đầy đủ)</option>
+        <option value="user">Xem như User</option>
+        <option value="moderator">Xem như Moderator</option>
+      </select>
+    </label>
+  )
   const showBellDot = isModerator ? pendingQueueCount > 0 : followedActiveCount > 0
   const isModalOpen = reportOpen || Boolean(detailAlert)
 
@@ -379,6 +421,7 @@ export default function App() {
             <small>TP. Hồ Chí Minh</small>
           </div>
         </div>
+        {perspectiveControl}
 
         <button
           type="button"
@@ -468,31 +511,47 @@ export default function App() {
                 aria-expanded={panelOpen}
                 aria-label={panelOpen ? 'Thu gọn bảng cảnh báo' : 'Mở rộng bảng cảnh báo'}
               >
-                <span className="panel-handle-bar" />
+                {panelOpen ? <span className="panel-handle-bar" /> : <Icon name="chevron" size={18} />}
                 {!panelOpen && (
                   <strong className="panel-collapsed-summary">
-                    {alertsLoading
-                      ? 'Đang tải điểm ngập...'
-                      : `${visibleAlerts.length} khu vực đang ngập · Chạm để mở`}
+                    {alertsError || alertsLoading ? syncLabel : mapSummary}
+                    {!alertsError && !alertsLoading && <small>{syncLabel}</small>}
                   </strong>
                 )}
               </button>
               <div className="panel-heading">
                 <div>
-                  <p>Tổng hợp theo tuyến đường</p>
+                  <p className="map-sync">{syncLabel}</p>
                   <h1>
-                    {alertsLoading
-                      ? 'Đang tải điểm ngập...'
-                      : `${visibleAlerts.length} khu vực đang ngập`}
+                    {alertsLoading ? 'Đang tải…' : alertsError ? 'Thiếu dữ liệu mới' : mapSummary}
                   </h1>
                 </div>
+                {followedDistricts.length > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={onlyFollowedOnMap}
+                    className="panel-follow"
+                    aria-label={`Khu vực theo dõi (${followedActiveCount})`}
+                    title="Chỉ hiện khu vực theo dõi"
+                    onClick={() => {
+                      setMapFocus(undefined)
+                      setSelectedAlertId(null)
+                      setOnlyFollowedOnMap((prev) => !prev)
+                    }}
+                  >
+                    <Icon name="bell" size={17} />
+                    <span>Theo dõi</span>
+                    {followedActiveCount}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="panel-close-mobile"
                   onClick={() => setPanelOpen((value) => !value)}
                   aria-label="Thu gọn"
+                  aria-expanded={panelOpen}
                 >
-                  <Icon name="close" size={20} />
+                  <Icon name="chevron" size={20} />
                 </button>
               </div>
 
@@ -508,7 +567,11 @@ export default function App() {
                     type="button"
                     aria-pressed={activeFilter === value}
                     className={activeFilter === value ? 'active' : ''}
-                    onClick={() => setActiveFilter(value)}
+                    onClick={() => {
+                      setMapFocus(undefined)
+                      setSelectedAlertId(null)
+                      setActiveFilter(value)
+                    }}
                   >
                     {value !== 'all' && (
                       <span style={{ background: severityMeta[value].color }} />
@@ -517,16 +580,6 @@ export default function App() {
                   </button>
                 ))}
 
-                {followedDistricts.length > 0 && (
-                  <button
-                    type="button"
-                    aria-pressed={onlyFollowedOnMap}
-                    className={`followed-filter-pill ${onlyFollowedOnMap ? 'active' : ''}`}
-                    onClick={() => setOnlyFollowedOnMap((prev) => !prev)}
-                  >
-                    Khu vực theo dõi ({followedActiveCount})
-                  </button>
-                )}
               </div>
 
               <div className="alert-list">
@@ -561,10 +614,10 @@ export default function App() {
                   <div className="safe-empty-state">
                     <div className="safe-empty-head">
                       <Icon name="check" size={18} />
-                      <strong>TP.HCM hiện chưa ghi nhận điểm ngập</strong>
+                      <strong>Chưa có báo cáo ngập được xác minh</strong>
                     </div>
                     <p>
-                      Giao thông các tuyến chính đang thông thoáng. Bạn có thể xem lại lịch sử ngập gần đây hoặc gửi báo cáo ngay nếu gặp điểm ngập mới.
+                      Bạn có thể xem lịch sử hoặc gửi báo cáo nếu gặp điểm ngập mới.
                     </p>
                     <div className="safe-empty-actions">
                       <button
@@ -598,10 +651,7 @@ export default function App() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveFilter('all')
-                        setOnlyFollowedOnMap(false)
-                      }}
+                      onClick={clearMapFilters}
                     >
                       Đặt lại bộ lọc
                     </button>
@@ -612,7 +662,8 @@ export default function App() {
 
             <div className="map-stage">
               <FloodMap
-                alerts={visibleAlerts}
+                overviewRequest={overviewRequest}
+                alerts={alertsError ? [] : visibleAlerts}
                 selectedAlertId={selectedAlertId}
                 userLocation={userCoordinates}
                 focusTarget={mapFocus}
@@ -621,6 +672,26 @@ export default function App() {
                 onSelectAlert={handleSelectAlertFromMap}
               />
               <div className="map-shade" />
+              {alertsError && (
+                <button type="button" className="map-overview map-offline" onClick={() => void fetchActiveAlerts()}>
+                  Chưa tải được cảnh báo · Thử lại
+                </button>
+              )}
+              {mapFilter && !alertsError && (
+                <button type="button" className="map-overview map-clear" onClick={clearMapFilters}>
+                  Bỏ lọc
+                </button>
+              )}
+              {!alertsError && visibleAlerts.length > 0 && (
+                <button className="map-overview" type="button" onClick={() => {
+                  setMapFocus(undefined)
+                  setSelectedAlertId(null)
+                  setOverviewRequest(n => n + 1)
+                }}>
+                  <Icon name="layers" size={16} />
+                  {mapFilter ? `Xem đủ ${visibleAlerts.length}/${activeAlerts.length} điểm` : `Xem đủ ${visibleAlerts.length} điểm`}
+                </button>
+              )}
 
               <header className="top-bar">
                 <div className="brand mobile-brand">
@@ -635,8 +706,8 @@ export default function App() {
 
                 <div className="live-status">
                   <span aria-hidden="true" />
-                  <span>TRỰC TIẾP</span>
-                  <b>{activeAlerts.length} tuyến đang ngập</b>
+                  <span>{syncLabel}</span>
+                  {!alertsError && !alertsLoading && <b>{mapSummary}</b>}
                 </div>
 
                 <div className="top-bar-actions">
@@ -729,6 +800,8 @@ export default function App() {
           <AlertsPage
             activeAlerts={activeAlerts}
             initialLoading={alertsLoading}
+            syncLabel={syncLabel}
+            syncFailed={!!alertsError}
             followedDistricts={followedDistricts}
             requestedSubTab={requestedAlertsSubTab}
             onSelectAlert={(alert) => setDetailAlert(alert)}
@@ -742,6 +815,12 @@ export default function App() {
 
         <div className="tab-pane" hidden={tab !== 'route'}>
           <RoutePage
+            key={routeSession}
+            avoidTarget={avoidTarget}
+            onClearTarget={() => setAvoidTarget(null)}
+            syncLabel={syncLabel}
+            unavailable={alertsLoading || !!alertsError}
+            onRetry={fetchActiveAlerts}
             activeAlerts={activeAlerts}
             userLocation={userCoordinates}
             gpsLoading={gpsSnapshot.loading}
@@ -763,6 +842,7 @@ export default function App() {
 
         {tab === 'profile' && (
           <AccountPage
+            perspectiveControl={perspectiveControl}
             account={accountSession}
             refreshKey={myReportsRefreshKey}
             onAuthenticate={handleAuthenticated}
@@ -799,6 +879,14 @@ export default function App() {
 
       <AlertDetailDrawer
         alert={detailAlert}
+        stale={!!alertsError || alertsLoading}
+        missing={!!detailAlert && !alertsLoading && !alertsError && !activeAlerts.some(item => item.id === detailAlert.id)}
+        onAvoid={(alert) => {
+          setAvoidTarget(alert)
+          setRouteSession(n => n + 1)
+          setDetailAlert(null)
+          setTab('route')
+        }}
         account={accountSession}
         onClose={() => setDetailAlert(null)}
         onFocusOnMap={handleOpenAlertOnMap}

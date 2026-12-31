@@ -15,6 +15,11 @@ import {
 import type { QuickRoutePreset, RouteOption } from './route-planner'
 
 type RoutePageProps = {
+  avoidTarget: FloodAlert | null
+  onClearTarget: () => void
+  syncLabel: string
+  unavailable: boolean
+  onRetry: () => Promise<void>
   activeAlerts: FloodAlert[]
   userLocation?: Coordinate | null
   gpsLoading?: boolean
@@ -155,7 +160,7 @@ function RouteFeedback({
     const count = assessment.warnings.length + assessment.watch.length
     return <span className="route-risk caution">Gần {count} điểm ngập cần thận trọng</span>
   }
-  return <span className="route-risk clear">Không giao với điểm ngập nào</span>
+  return <span className="route-risk clear">Không gặp điểm ngập đã ghi nhận</span>
 }
 
 function RouteOptionButton({
@@ -201,13 +206,15 @@ function RouteOptionButton({
           ? 'Ngập sâu'
           : hasFloodRisk
             ? 'Thận trọng'
-            : 'An toàn'}
+            : 'Chưa ghi nhận ngập'}
       </span>
     </button>
   )
 }
 
 export default function RoutePage({
+  avoidTarget, onClearTarget,
+  syncLabel, unavailable, onRetry,
   activeAlerts,
   userLocation,
   gpsLoading = false,
@@ -215,18 +222,19 @@ export default function RoutePage({
   onRequestGps,
   onSelectAlert,
 }: RoutePageProps) {
-  const [originQuery, setOriginQuery] = useState(QUICK_ROUTE_PRESETS[0].origin)
-  const [destinationQuery, setDestinationQuery] = useState(QUICK_ROUTE_PRESETS[0].destination)
+  const [originQuery, setOriginQuery] = useState(avoidTarget ? '' : QUICK_ROUTE_PRESETS[0].origin)
+  const [destinationQuery, setDestinationQuery] = useState(avoidTarget ? '' : QUICK_ROUTE_PRESETS[0].destination)
   const [originCoord, setOriginCoord] = useState<Coordinate | null>(
-    QUICK_ROUTE_PRESETS[0].originCoord,
+    avoidTarget ? null : QUICK_ROUTE_PRESETS[0].originCoord,
   )
   const [destinationCoord, setDestinationCoord] = useState<Coordinate | null>(
-    QUICK_ROUTE_PRESETS[0].destinationCoord,
+    avoidTarget ? null : QUICK_ROUTE_PRESETS[0].destinationCoord,
   )
   const [useGpsOrigin, setUseGpsOrigin] = useState(false)
   const [waitingForGps, setWaitingForGps] = useState(false)
   const [mobileEditing, setMobileEditing] = useState(true)
-  const [routeOptions, setRouteOptions] = useState<RouteOption[]>([])
+  const [results, setRouteOptions] = useState<RouteOption[]>([])
+  const routeOptions = unavailable ? [] : results
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null)
   const [resolvedLabels, setResolvedLabels] = useState<{ origin: string; destination: string } | null>(
     null,
@@ -236,9 +244,25 @@ export default function RoutePage({
   const [routingError, setRoutingError] = useState('')
 
   const prevGpsLoadingRef = useRef(gpsLoading)
+  const revision = useRef(0)
+  function invalidatePlan() {
+    revision.current++
+    setRouteOptions([])
+    setSelectedRouteId(null)
+    setResolvedLabels(null)
+    setMobileEditing(true)
+    setRoutingError('')
+    setFallbackNotice(null)
+    setIsRouting(false)
+  }
+
+  useEffect(() => {
+    if (unavailable) invalidatePlan()
+  }, [unavailable])
 
   useEffect(() => {
     if (waitingForGps && userLocation) {
+      invalidatePlan()
       setUseGpsOrigin(true)
       setOriginCoord(userLocation)
       setOriginQuery(`Vị trí GPS (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`)
@@ -250,13 +274,21 @@ export default function RoutePage({
     prevGpsLoadingRef.current = gpsLoading
   }, [gpsLoading, userLocation, waitingForGps])
 
-  const recommendedRoute = useMemo(
-    () =>
-      routeOptions.length > 0
-        ? chooseRecommendedRoute(routeOptions, activeAlerts)
-        : null,
-    [activeAlerts, routeOptions],
-  )
+  const target = activeAlerts.find(item => item.id === avoidTarget?.id)
+  const recommendedRoute = useMemo(() => {
+    if (!routeOptions.length) return null
+    const best = chooseRecommendedRoute(routeOptions, activeAlerts)
+    if (!target) return best
+    // Prefer a bypass only when it doesn't increase exposure to deeper alerts.
+    const baseline = assessRoute(best, activeAlerts)
+    const alternatives = routeOptions.filter(option => {
+      const {critical, warnings, watch} = assessRoute(option, activeAlerts)
+      return critical.length <= baseline.critical.length &&
+        warnings.length <= baseline.warnings.length &&
+        ![...critical, ...warnings, ...watch].some(item => item.id === target.id)
+    })
+    return alternatives.length ? chooseRecommendedRoute(alternatives, activeAlerts) : best
+  }, [activeAlerts, routeOptions, target])
 
   const selectedRoute = useMemo(
     () =>
@@ -283,6 +315,9 @@ export default function RoutePage({
     destinationPoint?: Coordinate | null
     gpsOrigin?: boolean
   }) => {
+    invalidatePlan()
+    if (unavailable) return
+    const request = revision.current
     const cleanOrigin = params.originText.trim()
     const cleanDest = params.destinationText.trim()
     if ((!params.gpsOrigin && !cleanOrigin) || !cleanDest) {
@@ -291,9 +326,6 @@ export default function RoutePage({
     }
 
     setIsRouting(true)
-    setRoutingError('')
-    setFallbackNotice(null)
-    setSelectedRouteId(null)
 
     try {
       const originPayload =
@@ -312,6 +344,7 @@ export default function RoutePage({
         ...destinationPayload,
       })
 
+      if (request !== revision.current) return
       const nextRoutes: RouteOption[] = response.routes.map((item) => ({
         id: item.id,
         name: item.name,
@@ -330,9 +363,9 @@ export default function RoutePage({
         setFallbackNotice(response.fallbackReason)
       }
     } catch (err) {
-      setRoutingError(err instanceof Error ? err.message : 'Không thể tính toán lộ trình.')
+      if (request === revision.current) setRoutingError(err instanceof Error ? err.message : 'Không thể tính toán lộ trình.')
     } finally {
-      setIsRouting(false)
+      if (request === revision.current) setIsRouting(false)
     }
   }
 
@@ -348,6 +381,7 @@ export default function RoutePage({
   }
 
   const handleSelectPreset = (preset: QuickRoutePreset) => {
+    setWaitingForGps(false)
     setUseGpsOrigin(false)
     setOriginQuery(preset.origin)
     setDestinationQuery(preset.destination)
@@ -363,6 +397,7 @@ export default function RoutePage({
   }
 
   const handleUseGpsOrigin = () => {
+    invalidatePlan()
     if (userLocation) {
       setUseGpsOrigin(true)
       setOriginCoord(userLocation)
@@ -375,6 +410,8 @@ export default function RoutePage({
   }
 
   const handleSwapEndpoints = () => {
+    invalidatePlan()
+    setWaitingForGps(false)
     setUseGpsOrigin(false)
     setOriginQuery(destinationQuery)
     setDestinationQuery(originQuery)
@@ -386,6 +423,9 @@ export default function RoutePage({
   }
 
   const selectedAssessment = selectedRoute ? assessRoute(selectedRoute, activeAlerts) : null
+  const touchesTarget = selectedAssessment && target && [
+    ...selectedAssessment.critical, ...selectedAssessment.warnings, ...selectedAssessment.watch,
+  ].some(item => item.id === target.id)
   const hasAnySafeRoute = routeOptions.some(
     (option) => assessRoute(option, activeAlerts).critical.length === 0,
   )
@@ -399,11 +439,30 @@ export default function RoutePage({
       <div className="page-container route-container">
         <header className="page-header">
           <div>
-            <p>Né tự động {activeAlerts.length} điểm ngập đang hoạt động</p>
-            <h1>Tìm lộ trình an toàn</h1>
+            <p>{syncLabel}</p>
+            <h1>Tìm lộ trình tránh ngập</h1>
           </div>
         </header>
 
+        {avoidTarget && (
+          <div className="avoid-context">
+            <div role="status">
+              <strong>Đoạn cần tránh · {avoidTarget.address}</strong>
+              <p>{unavailable || fallbackNotice ? 'Chưa thể xác minh đường tránh.'
+                : !target ? 'Đoạn này không còn trong danh sách đang ngập.'
+                : !selectedRoute ? 'Chọn điểm đi và điểm đến để so sánh các tuyến.'
+                : touchesTarget ? 'Tuyến đang xem vẫn gần điểm ngập này.'
+                : 'Tuyến đang xem tránh được điểm ngập này.'}</p>
+            </div>
+            <button type="button" onClick={onClearTarget}>Bỏ chọn</button>
+          </div>
+        )}
+        {unavailable && (
+          <div role="alert" className="route-routing-error">
+            Chưa xác định được rủi ro vì thiếu dữ liệu cảnh báo.{' '}
+            <button type="button" className="underline" onClick={() => void onRetry()}>Thử lại</button>
+          </div>
+        )}
         {routeOptions.length > 0 && !mobileEditing && (
           <div className="route-mobile-summary">
             <div className="route-mobile-summary-copy">
@@ -449,6 +508,8 @@ export default function RoutePage({
                     onChange={(event) => {
                       setUseGpsOrigin(false)
                       setOriginCoord(null)
+                      invalidatePlan()
+                      setWaitingForGps(false)
                       setOriginQuery(event.target.value)
                     }}
                     placeholder="Nhập địa chỉ, tên đường tại TP.HCM..."
@@ -462,6 +523,7 @@ export default function RoutePage({
                     value={destinationQuery}
                     onChange={(event) => {
                       setDestinationCoord(null)
+                      invalidatePlan()
                       setDestinationQuery(event.target.value)
                     }}
                     placeholder="Nhập điểm đến tại TP.HCM..."
@@ -486,6 +548,7 @@ export default function RoutePage({
                   {QUICK_ROUTE_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
+                      disabled={unavailable}
                       type="button"
                       className={`preset-chip ${
                         originQuery === preset.origin && destinationQuery === preset.destination
@@ -500,7 +563,7 @@ export default function RoutePage({
                 </div>
               </div>
 
-              <button className="primary-button" type="submit" disabled={isRouting}>
+              <button className="primary-button" type="submit" disabled={unavailable || isRouting}>
                 {isRouting ? (
                   <span className="btn-spinner" aria-hidden="true" />
                 ) : (
@@ -533,7 +596,7 @@ export default function RoutePage({
                         : selectedRoute.id !== recommendedRoute.id
                           ? 'Tuyến bạn đang xem'
                           : hasClearRoute
-                            ? 'Tuyến an toàn được đề xuất'
+                            ? 'Tuyến chưa ghi nhận ngập'
                             : 'Tuyến ít rủi ro nhất hiện có'}
                     </span>
                     <strong>
@@ -571,7 +634,7 @@ export default function RoutePage({
                   </p>
                 ) : (
                   <p className="route-safety-note">
-                    Thuật toán tự động cập nhật ngay khi Kiểm duyệt viên duyệt điểm ngập mới lên bản đồ.
+                    Mức rủi ro được tính lại khi ứng dụng nhận dữ liệu cảnh báo mới.
                   </p>
                 )}
               </div>
@@ -595,7 +658,7 @@ export default function RoutePage({
                   <h2>Đối chiếu lộ trình né ngập thời gian thực</h2>
                 </div>
                 <p>
-                  Nhập điểm đi & điểm đến bất kỳ tại TP.HCM hoặc chọn nhanh gợi ý tuyến Bình Thạnh để hệ thống né toàn bộ các tuyến đang ngập sâu.
+                  Nhập điểm đi và điểm đến hoặc chọn gợi ý tại Bình Thạnh để so sánh tuyến theo các điểm ngập đã ghi nhận.
                 </p>
               </div>
             )}

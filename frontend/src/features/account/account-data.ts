@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'moderator'
+export type UserRole = 'user' | 'moderator' | 'admin'
 
 export type ContributorStatus = 'verified' | 'unverified' | 'under-review'
 

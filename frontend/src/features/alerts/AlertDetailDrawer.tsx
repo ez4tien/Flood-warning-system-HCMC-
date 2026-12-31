@@ -9,6 +9,7 @@ import {
   formatDateTimeVi,
   formatRemainingCountdown,
   getDepthImpactLabel,
+  photoSourceLabel,
   roadTypeMeta,
   severityMeta,
 } from './alert-data'
@@ -19,6 +20,9 @@ type AlertDetailDrawerProps = {
   account: AccountProfile | null
   onClose: () => void
   onFocusOnMap?: (alert: FloodAlert) => void
+  onAvoid: (alert: FloodAlert) => void
+  missing: boolean
+  stale: boolean
   onRequireAuth: () => void
   onAlertUpdated: (message: string) => Promise<void> | void
 }
@@ -28,6 +32,7 @@ export default function AlertDetailDrawer({
   account,
   onClose,
   onFocusOnMap,
+  onAvoid, missing, stale,
   onRequireAuth,
   onAlertUpdated,
 }: AlertDetailDrawerProps) {
@@ -75,6 +80,8 @@ export default function AlertDetailDrawer({
   const road = roadTypeMeta[alert.roadType] ?? roadTypeMeta.standard
   const statusInfo = alertStatusMeta[alert.status]
   const countdown = formatRemainingCountdown(alert.expiresAt, nowMs)
+  const ended = alert.status === 'active' && (missing || countdown.expired)
+  const canAct = alert.status === 'active' && !ended && !stale
   const reporterName =
     typeof alert.userId === 'object' && alert.userId?.displayName
       ? alert.userId.displayName
@@ -82,6 +89,7 @@ export default function AlertDetailDrawer({
 
   const handleClearanceSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (!canAct) return
     if (!account) {
       onRequireAuth()
       return
@@ -124,7 +132,7 @@ export default function AlertDetailDrawer({
               {sev.label} · {alert.depthCm}cm
             </span>
             <span className={`detail-status-pill tone-${statusInfo.tone}`}>
-              {statusInfo.label}
+              {ended ? 'Không còn hiệu lực' : stale && alert.status === 'active' ? 'Chưa cập nhật' : statusInfo.label}
             </span>
           </div>
           <button
@@ -157,7 +165,13 @@ export default function AlertDetailDrawer({
             {getDepthImpactLabel(alert.depthCm)}
           </p>
 
-          {alert.status === 'active' && (
+          {ended ? (
+            <p role="status" className="route-routing-error">
+              Điểm này không còn trong danh sách đang ngập. Bạn có thể quay lại bản đồ để xem các cảnh báo khác.
+            </p>
+          ) : stale && alert.status === 'active' ? (
+            <p role="alert" className="route-routing-error">Chưa cập nhật được tình trạng ngập. Hãy thử lại từ bản đồ.</p>
+          ) : alert.status === 'active' && (
             <div className={`detail-ttl-banner ${countdown.expired ? 'is-expired' : ''}`}>
               <Icon name="clock" size={18} />
               <div>
@@ -167,20 +181,26 @@ export default function AlertDetailDrawer({
             </div>
           )}
 
+          {canAct && (
+            <button className="avoid-link" type="button" onClick={() => onAvoid(alert)}>
+              <Icon name="route" size={19} /> Tìm đường tránh đoạn này
+            </button>
+          )}
+
           {alert.photoUrl && !photoFailed ? (
             <figure className="detail-photo-frame">
               <div className={`detail-photo-stage ${photoLoaded ? 'is-loaded' : 'is-loading'}`}>
                 {!photoLoaded && <div className="detail-photo-shimmer" aria-hidden="true" />}
                 <img
                   src={alert.photoUrl}
-                  alt={`Hiện trường ngập tại ${alert.address}`}
+                  alt={`${photoSourceLabel(alert.photoUrl)} · ${alert.address}`}
                   loading="lazy"
                   onLoad={() => setPhotoLoaded(true)}
                   onError={() => setPhotoFailed(true)}
                 />
               </div>
               <figcaption>
-                <span>Ảnh hiện trường từ cộng đồng</span>
+                <span>{photoSourceLabel(alert.photoUrl)}</span>
                 <a href={alert.photoUrl} target="_blank" rel="noreferrer">
                   Mở ảnh gốc
                 </a>
@@ -203,19 +223,11 @@ export default function AlertDetailDrawer({
               <dd>{road.label}</dd>
             </div>
             <div>
-              <dt>
-                {alert.status === 'active'
-                  ? 'Đếm ngược tự gỡ'
-                  : alert.status === 'resolved'
-                    ? 'Thời điểm rút nước'
-                    : 'Trạng thái hiệu lực'}
-              </dt>
-              <dd className={alert.status === 'active' ? 'countdown-live' : ''}>
-                {alert.status === 'active'
-                  ? countdown.text
-                  : alert.status === 'resolved'
-                    ? formatDateTimeVi(alert.resolvedAt)
-                    : formatDateTimeVi(alert.expiresAt || alert.createdAt)}
+              <dt>{alert.status === 'active' ? 'Độ sâu ghi nhận' : alert.status === 'resolved' ? 'Thời điểm rút nước' : 'Hết hiệu lực lúc'}</dt>
+              <dd>
+                {alert.status === 'active' ? `${alert.depthCm} cm` : formatDateTimeVi(
+                  alert.status === 'resolved' ? alert.resolvedAt : alert.expiresAt || alert.createdAt,
+                )}
               </dd>
             </div>
             <div>
@@ -246,11 +258,11 @@ export default function AlertDetailDrawer({
                 }}
               >
                 <Icon name="location" size={18} />
-                Xem trên bản đồ
+                {ended ? 'Quay lại bản đồ' : 'Xem trên bản đồ'}
               </button>
             )}
 
-            {alert.status === 'active' && !clearanceOpen && (
+            {canAct && !clearanceOpen && (
               <button
                 type="button"
                 className="primary-action-btn"
@@ -268,7 +280,7 @@ export default function AlertDetailDrawer({
             )}
           </div>
 
-          {alert.status === 'active' && clearanceOpen && (
+          {canAct && clearanceOpen && (
             <form className="clearance-form" onSubmit={handleClearanceSubmit}>
               <div className="clearance-form-head">
                 <strong>Xác nhận tuyến đường đã rút nước</strong>

@@ -14,9 +14,9 @@ export function computeSeverity(depthCm) {
 }
 
 export function defaultTitleBySeverity(severity) {
-  if (severity === 'critical') return 'Ngập sâu, không thể lưu thông'
-  if (severity === 'warning') return 'Nước đang dâng nhanh'
-  return 'Ngập nhẹ, di chuyển chậm'
+  if (severity === 'critical') return 'Ghi nhận ngập sâu'
+  if (severity === 'warning') return 'Ghi nhận ngập từ 20 đến dưới 40 cm'
+  return 'Ghi nhận ngập dưới 20 cm'
 }
 
 const coordinateSchema = new mongoose.Schema(
@@ -48,6 +48,7 @@ const aiCheckSchema = new mongoose.Schema(
 
 const floodAlertSchema = new mongoose.Schema(
   {
+    demoKey: { type: String, unique: true, sparse: true, select: false },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

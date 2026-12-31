@@ -2,6 +2,7 @@ import Icon from '../../components/Icon'
 import {
   alertStatusMeta,
   formatRelativeTime,
+  getDepthImpactLabel,
   roadTypeMeta,
   severityMeta,
 } from './alert-data'
@@ -39,27 +40,26 @@ export default function AlertCard({
       />
       <div
         className="depth"
-        style={{ color: isHistory ? '#4e5f57' : sev.textColor }}
+        title={inFollowedDistrict && !isHistory ? 'Khu vực theo dõi' : undefined}
+        style={{ color: isHistory ? '#4e5f57' : sev.textColor, backgroundColor: isHistory ? undefined : sev.bg }}
       >
         <b>{alert.depthCm}</b>
         <small>cm</small>
       </div>
       <div className="alert-copy">
+        <strong>{alert.address}</strong>
+        <p>{isHistory ? alert.title : getDepthImpactLabel(alert.depthCm)}</p>
         <span
           className="severity-label"
           style={{ color: isHistory ? '#4e5f57' : sev.textColor }}
         >
-          {isHistory ? alertStatusMeta[alert.status].label : sev.label}
-          {' · '}
-          {road.shortLabel}
-          {' · '}
-          {formatRelativeTime(timeAnchor)}
+          <span>{isHistory ? alertStatusMeta[alert.status].label : sev.label}</span>
+          <span>{road.shortLabel}</span>
+          <span>{formatRelativeTime(timeAnchor)}</span>
           {inFollowedDistrict && !isHistory && (
             <em className="followed-district-tag">Khu vực theo dõi</em>
           )}
         </span>
-        <strong>{alert.title}</strong>
-        <p>{alert.address}</p>
       </div>
       <Icon name="chevron" size={19} />
     </button>

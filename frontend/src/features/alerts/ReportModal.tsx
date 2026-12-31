@@ -118,6 +118,14 @@ export default function ReportModal({
         originQuery: startLocation.trim(),
         destinationQuery: endLocation.trim(),
       })
+      if (plan.fallback || plan.routes[0]?.id.startsWith('fallback-')) {
+        setSegmentPath([])
+        const message = 'Chưa xác minh được đoạn đường. Bản nháp vẫn còn, hãy thử lại khi dịch vụ bản đồ kết nối lại.'
+        setSegmentError(message)
+        setSubmitError(message)
+        return null
+      }
+      setSubmitError('')
       const firstPath = plan.routes[0]?.path ?? []
       if (firstPath.length < 2) {
         setSegmentError('Không tìm được hình học đoạn đường giữa hai mốc này.')

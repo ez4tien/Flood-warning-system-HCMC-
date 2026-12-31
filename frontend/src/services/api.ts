@@ -44,8 +44,10 @@ export function clearAuthToken(): void {
 }
 
 function normalizeAlert(raw: FloodAlert): FloodAlert {
+  const legacyTitle = ['Nước đang dâng nhanh', 'Ngập sâu, không thể lưu thông', 'Ngập nhẹ, di chuyển chậm'].includes(raw.title)
   return {
     ...raw,
+    title: legacyTitle ? `Mực nước ghi nhận: ${raw.depthCm} cm` : raw.title,
     id: raw.id || String(raw._id || ''),
     path: Array.isArray(raw.path) && raw.path.length > 0 ? raw.path : [{ lat: raw.lat, lng: raw.lng }],
   }

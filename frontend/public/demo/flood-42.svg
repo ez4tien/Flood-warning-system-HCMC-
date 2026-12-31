@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360">
+<title>Minh họa ngập 42 cm</title>
+<rect width="720" height="360" fill="#d9e8ef"/>
+<path fill="#a0b6bf" d="M0 300V115H90V90H150V160H212V120H302V86H375V135H487V90H560V60H720V300Z"/>
+<path stroke="#ecf7fa" stroke-width="18" stroke-dasharray="15 14" d="M230 143h50m40-34h45m-45 32h45m135-29h48m38-20h138"/>
+<path fill="#364955" d="M0 260h720v100H0z"/>
+<path fill="#de6b37" d="M110 252v-54l75-15 52-61h135l58 62 56 12 12 56Z"/>
+<path fill="#284153" d="M210 181l34-48h49v48Zm96 0v-48h59l43 48Z"/>
+<g fill="#a2b9c3" stroke="#233749" stroke-width="17"><circle cx="195" cy="248" r="32"/><circle cx="414" cy="248" r="32"/></g>
+<path fill="white" stroke="#1b363d" stroke-width="3" d="M594 55h50v225h-50Z"/>
+<path stroke="#bf4324" stroke-width="6" d="M594 70h28m-28 30h28m-28 30h28m-28 30h28m-28 30h28m-28 30h28m-28 30h28"/>
+<g transform="translate(0 154)">
+<path fill="#147698" opacity=".82" d="M0 0q60-10 120 0t120 0t120 0t120 0t120 0t120 0v280H0Z"/>
+<path stroke="#bce5eb" stroke-width="4" fill="none" d="M20 28q50-9 100 0t100 0m190 17q50-9 100 0t100 0"/>
+</g>
+<g font-family="Arial,sans-serif" font-weight="bold"><text x="26" y="62" font-size="48" fill="#173957">42 cm</text><text x="26" y="334" font-size="23" fill="white">TP.HCM · DỮ LIỆU MÔ PHỎNG</text></g>
+</svg>

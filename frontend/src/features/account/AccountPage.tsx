@@ -13,6 +13,7 @@ import { formatMemberSince, HCMC_DISTRICTS } from './account-data'
 import type { AccountProfile } from './account-data'
 
 type AccountPageProps = {
+  perspectiveControl?: React.ReactNode
   account: AccountProfile | null
   refreshKey?: number
   onAuthenticate: (account: AccountProfile) => void
@@ -43,6 +44,7 @@ function VerifiedMark() {
 }
 
 export default function AccountPage({
+  perspectiveControl,
   account,
   refreshKey = 0,
   onAuthenticate,
@@ -188,6 +190,7 @@ export default function AccountPage({
           </button>
         </header>
 
+        {perspectiveControl}
         <div className="profile-card">
           <div className="avatar">{account.initials}</div>
           <div className="account-identity">
@@ -195,9 +198,9 @@ export default function AccountPage({
             <p>{formatMemberSince(account.createdAt)}</p>
             <p className="account-email">{account.email}</p>
           </div>
-          {account.role === 'moderator' ? (
+          {onOpenModeration ? (
             <span className="contributor-badge">
-              <VerifiedMark /> Kiểm duyệt viên
+              <VerifiedMark /> {account.role === 'admin' ? 'Quản trị viên' : 'Kiểm duyệt viên'}
             </span>
           ) : account.contributorStatus === 'verified' ? (
             <span className="contributor-badge">
@@ -206,7 +209,7 @@ export default function AccountPage({
           ) : null}
         </div>
 
-        {account.role === 'moderator' && onOpenModeration && (
+        {onOpenModeration && (
           <div className="moderator-shortcut-banner">
             <div>
               <strong>Quyền Điều phối viên TP.HCM đang hoạt động</strong>

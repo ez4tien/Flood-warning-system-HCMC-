@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CircleMarker, Polyline, Tooltip } from 'react-leaflet'
+import { photoSourceLabel } from '../alerts/alert-data'
 import Icon from '../../components/Icon'
 import { moderationApi } from '../../services/api'
 import type { ModerationQueueItem } from '../../services/api'
@@ -230,11 +231,11 @@ function QueueAlertCard({
             <a href={alert.photoUrl} target="_blank" rel="noreferrer" className="mod-photo-link">
               <img
                 src={alert.photoUrl}
-                alt={`Ảnh báo ngập ${alert.address}`}
+                alt={`${photoSourceLabel(alert.photoUrl)} · ${alert.address}`}
                 loading="lazy"
                 onError={() => setPhotoFailed(true)}
               />
-              <span>Mở ảnh gốc</span>
+              <span>{photoSourceLabel(alert.photoUrl)} · Mở ảnh</span>
             </a>
           ) : (
             <div className="mod-photo-empty">
@@ -316,7 +317,7 @@ function QueueAlertCard({
               Từ chối
             </button>
           )}
-          <button
+          {!confirmingReject && <button
             type="button"
             className="mod-approve-btn"
             disabled={busy}
@@ -333,7 +334,7 @@ function QueueAlertCard({
           >
             <Icon name="check" size={17} />
             Duyệt lên bản đồ ({resolvedTtl}p)
-          </button>
+          </button>}
         </div>
       </div>
     </article>

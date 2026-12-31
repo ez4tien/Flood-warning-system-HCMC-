@@ -317,7 +317,7 @@ export async function submitClearanceReport(req, res, next) {
       now,
     })
 
-    const isModerator = req.user.role === 'moderator'
+    const isModerator = ['moderator', 'admin'].includes(req.user.role)
     const clearanceReport = await ClearanceReport.create({
       alertId: alert._id,
       userId: req.user._id,

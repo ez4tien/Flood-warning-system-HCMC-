@@ -1,4 +1,5 @@
-import { Fragment } from 'react'
+import { Fragment, useMemo } from 'react'
+import { latLngBounds } from 'leaflet'
 import { Circle, CircleMarker, Polyline, Tooltip } from 'react-leaflet'
 import { severityMeta } from '../alerts/alert-data'
 import type { Coordinate, FloodAlert } from '../alerts/alert-data'
@@ -6,6 +7,7 @@ import OpenStreetMapView from './OpenStreetMapView'
 import type { MapFocus, MapLayerStyle } from './OpenStreetMapView'
 
 type FloodMapProps = {
+  overviewRequest: number
   alerts: FloodAlert[]
   selectedAlertId: string | null
   userLocation?: Coordinate | null
@@ -16,6 +18,7 @@ type FloodMapProps = {
 }
 
 export default function FloodMap({
+  overviewRequest,
   alerts,
   selectedAlertId,
   userLocation,
@@ -25,6 +28,17 @@ export default function FloodMap({
   onSelectAlert,
 }: FloodMapProps) {
   const selectedAlert = alerts.find((alert) => alert.id === selectedAlertId)
+  const bounds = latLngBounds([])
+  for (const alert of alerts) {
+    bounds.extend([alert.lat, alert.lng])
+    for (const point of alert.path) bounds.extend([point.lat, point.lng])
+  }
+  // Identical polling results should not undo a manual pan or zoom.
+  const sw = bounds.getSouthWest()
+  const ne = bounds.getNorthEast()
+  const overview = useMemo<[number, number][] | undefined>(() =>
+    sw && ne ? [[sw.lat, sw.lng], [ne.lat, ne.lng]] : undefined,
+    [sw?.lat, sw?.lng, ne?.lat, ne?.lng, overviewRequest])
   const resolvedFocus: MapFocus | undefined =
     focusTarget
     ?? (selectedAlert
@@ -41,6 +55,7 @@ export default function FloodMap({
       center={[10.797, 106.714]}
       zoom={14}
       focus={resolvedFocus}
+      fitPoints={resolvedFocus ? undefined : overview}
       layerStyle={layerStyle}
       visible={visible}
     >

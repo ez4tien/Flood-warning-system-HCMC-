@@ -170,20 +170,24 @@ export function computeSeverityFromDepth(depthCm: number): Severity {
   return 'watch'
 }
 
+export function photoSourceLabel(url: string | null) {
+  return url?.startsWith('/demo/') ? 'Ảnh minh họa · Dữ liệu mô phỏng' : 'Ảnh do người báo cáo gửi'
+}
+
 export function getDepthImpactLabel(depthCm: number): string {
   if (depthCm < 15) {
-    return 'Ngập mắt cá chân · Xe máy qua lại chậm'
+    return 'Khoảng mắt cá chân · Có thể che khuất ổ gà'
   }
   if (depthCm < 20) {
-    return 'Ngập bàn chân / mép vành xe · Cần giữ đều ga'
+    return 'Có thể ngập đến mép vành xe máy'
   }
   if (depthCm <= 35) {
-    return 'Ngập nửa bánh / ống pô · Xe tay ga dễ hụt hơi'
+    return 'Khoảng nửa bánh xe máy · Có nguy cơ chết máy'
   }
   if (depthCm < 40) {
     return 'Ngập sát lốc máy · Hạn chế tối đa đi vào'
   }
-  return 'Ngập yên / lốc máy · Nguy cơ chết máy rất cao'
+  return 'Nước sâu · Nguy cơ chết máy cao'
 }
 
 export function formatRelativeTime(isoDate: string | null | undefined): string {
@@ -243,4 +247,11 @@ export function formatRemainingCountdown(expiresAt: string | null | undefined, n
     return { expired: false, text: `Còn ${minutes} phút ${seconds.toString().padStart(2, '0')} giây` }
   }
   return { expired: false, text: `Còn ${seconds} giây` }
+}
+// Public lists only. Keep the moderation queue and history in chronological order.
+export function prioritizeFloods(alerts: FloodAlert[], districts: string[]) {
+  return [...alerts].sort((a, b) =>
+    b.depthCm - a.depthCm ||
+    Number(matchesFollowedDistricts(b, districts)) - Number(matchesFollowedDistricts(a, districts)),
+  )
 }

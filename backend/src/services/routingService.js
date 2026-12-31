@@ -103,14 +103,12 @@ export function distanceToAlertPath(routePath, alert) {
   }
 
   if (routePath.length === 1 || alertPath.length === 1) {
+    const point = routePath.length === 1 ? routePath[0] : alertPath[0]
+    const line = routePath.length === 1 ? alertPath : routePath
+    if (line.length === 1) return pointToSegmentDistance(point, line[0], line[0])
     let min = Number.POSITIVE_INFINITY
-    for (const rp of routePath) {
-      for (const ap of alertPath) {
-        const refLat = (rp.lat + ap.lat) / 2
-        const pr = project(rp, refLat)
-        const pa = project(ap, refLat)
-        min = Math.min(min, Math.hypot(pr.x - pa.x, pr.y - pa.y))
-      }
+    for (let i = 1; i < line.length; i += 1) {
+      min = Math.min(min, pointToSegmentDistance(point, line[i - 1], line[i]))
     }
     return min
   }
@@ -135,14 +133,15 @@ export function assessRouteAgainstAlerts(route, activeAlerts = []) {
 
   for (const alert of activeAlerts) {
     const distance = distanceToAlertPath(route.path, alert)
-    if (alert.severity === 'critical' && distance <= 90) {
+    if (alert.severity === 'critical' && distance <= 95) {
       critical.push(alert)
-    } else if (alert.severity === 'warning' && distance <= 75) {
+      addedMinutes += 20
+    } else if (alert.severity === 'warning' && distance <= 80) {
       warnings.push(alert)
-      addedMinutes += 8
-    } else if (alert.severity === 'watch' && distance <= 55) {
+      addedMinutes += 9
+    } else if (alert.severity === 'watch' && distance <= 60) {
       watch.push(alert)
-      addedMinutes += 3
+      addedMinutes += 4
     }
   }
 
@@ -158,9 +157,11 @@ export function assessRouteAgainstAlerts(route, activeAlerts = []) {
 function chooseRecommendedRouteId(evaluatedRoutes) {
   if (!evaluatedRoutes.length) return null
   const scoreRoute = (route) =>
-    route.assessment.critical.length * 10_000
-    + route.assessment.warnings.length * 1_000
-    + route.assessment.watch.length * 100
+    route.assessment.critical.length * 100_000
+    + route.assessment.critical.reduce((sum, a) => sum + a.depthCm, 0) * 200
+    + route.assessment.warnings.length * 12_000
+    + route.assessment.warnings.reduce((sum, a) => sum + a.depthCm, 0) * 50
+    + route.assessment.watch.length * 1_200
     + route.assessment.addedMinutes
     + route.durationMinutes
 
@@ -222,6 +223,16 @@ function buildFallbackRoutes(origin, destination) {
 
 export async function geocodeQuery(rawQuery) {
   const query = String(rawQuery || '').trim()
+  // GPS values filled by the report form are already resolved.
+  const pair = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(query)
+  if (pair) {
+    const coordinate = { lat: Number(pair[1]), lng: Number(pair[2]) }
+    if (Math.abs(coordinate.lat) > 90 || Math.abs(coordinate.lng) > 180) {
+      throw Object.assign(new Error('Tọa độ không hợp lệ.'), { statusCode: 400 })
+    }
+    const place = { label: query, coordinate }
+    return { ...place, results: [place], fallback: false }
+  }
   if (!query) {
     const err = new Error('Vui lòng nhập từ khóa địa điểm cần tìm (q).')
     err.statusCode = 400
@@ -322,9 +333,10 @@ export async function planSafeRoutes({ origin, destination, activeAlerts = [] })
     steps: 'false',
   })
 
-  try {
+  async function requestRoutes(points) {
+    const coordinates = points.map(p => `${p.lng},${p.lat}`).join(';')
     const response = await fetch(
-      `${OSRM_BASE_URL}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?${params}`,
+      `${OSRM_BASE_URL}/${coordinates}?${params}`,
       {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -340,13 +352,17 @@ export async function planSafeRoutes({ origin, destination, activeAlerts = [] })
       throw new Error('OSRM không trả về lộ trình hợp lệ.')
     }
 
-    rawRoutes = data.routes.slice(0, 3).map((route, index) => ({
+    return data.routes.slice(0, 3).map((route, index) => ({
       id: `live-${index + 1}`,
       name: index === 0 ? 'Tuyến ngắn nhất' : `Tuyến thay thế ${index}`,
       distanceKm: Number((route.distance / 1000).toFixed(2)),
       durationMinutes: Math.max(1, Math.round(route.duration / 60)),
       path: route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
     }))
+  }
+
+  try {
+    rawRoutes = await requestRoutes([origin, destination])
   } catch (error) {
     fallback = true
     fallbackReason =
@@ -356,18 +372,47 @@ export async function planSafeRoutes({ origin, destination, activeAlerts = [] })
     rawRoutes = buildFallbackRoutes(origin, destination)
   }
 
-  const routes = rawRoutes.map((route) => {
+  const evaluate = (route) => {
     const { assessment, riskLevel } = assessRouteAgainstAlerts(route, activeAlerts)
     return {
       ...route,
       assessment,
       riskLevel,
     }
-  })
+  }
+  const routes = rawRoutes.map(evaluate)
+  const initialId = chooseRecommendedRouteId(routes)
+  const best = routes.find(route => route.id === initialId)
+  const obstacle = best?.assessment.critical[0] ?? best?.assessment.warnings[0]
+  // Request a road-following detour only when no clear alternative was supplied.
+  if (!fallback && obstacle && routes.every(route => route.riskLevel !== 'clear')) {
+    const dx = (destination.lng - origin.lng) * Math.cos(origin.lat * Math.PI / 180)
+    const dy = destination.lat - origin.lat
+    const length = Math.hypot(dx, dy)
+    const center = obstacle.path?.[Math.floor(obstacle.path.length / 2)] ?? obstacle
+    if (length > 0.005 && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+      for (const side of [1, -1]) {
+        const offset = side * Math.min(0.008, length / 2)
+        const via = { lat: center.lat + offset * dx / length, lng: center.lng - offset * dy / length }
+        try {
+          const [detour] = await requestRoutes([origin, via, destination])
+          const candidate = evaluate({ ...detour, id: 'detour', name: 'Tuyến vòng tránh ngập' })
+          if (candidate.distanceKm <= best.distanceKm * 2.5 &&
+              chooseRecommendedRouteId([best, candidate]) === candidate.id) {
+            routes.push(candidate)
+            break
+          }
+        } catch {
+          // Keep the original road geometry if the optional request fails.
+          break
+        }
+      }
+    }
+  }
 
   const recommendedRouteId = chooseRecommendedRouteId(routes)
   const nearbyAlerts = activeAlerts.filter((alert) =>
-    routes.some((route) => distanceToAlertPath(route.path, alert) <= 500),
+    routes.some((route) => distanceToAlertPath(route.path, alert) <= 550),
   )
 
   return {

@@ -14,11 +14,9 @@ export const MAP_LAYER_CONFIGS: Record<
   { label: string; url: string; attribution: string; subdomains?: string; tileClassName?: string }
 > = {
   standard: {
-    label: 'Bản đồ chuẩn (Voyager)',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    subdomains: 'abcd',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    label: 'Bản đồ chuẩn',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: OSM_ATTRIBUTION,
   },
   light: {
     label: 'Nền sáng tương phản',
@@ -90,11 +88,25 @@ function MapViewport({
   }, [map, visible])
 
   useEffect(() => {
-    if (fitPoints && fitPoints.length > 1) {
+    if (!fitPoints || fitPoints.length < 2 || !visible) return
+    const container = map.getContainer()
+    const fit = () => {
+      if (!container.clientWidth || !container.clientHeight) return
       map.invalidateSize({ animate: false })
-      map.fitBounds(fitPoints, { padding: [28, 28], maxZoom: 16 })
+      const route = container.classList.contains('route-map-leaflet')
+      const overview = container.classList.contains('osm-map')
+      map.fitBounds(fitPoints, {
+        paddingTopLeft: [28, overview ? 78 : route ? 56 : 28],
+        paddingBottomRight: overview ? [128, 92] : [28, route ? 40 : 28],
+        maxZoom: 16,
+        animate: false,
+      })
     }
-  }, [fitPoints, map])
+    if (typeof ResizeObserver === 'undefined') return fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [fitPoints, map, visible])
 
   useEffect(() => {
     if (focus) {
